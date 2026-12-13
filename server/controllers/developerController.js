@@ -8,7 +8,6 @@ const {
 
 const Developer = require("../models/Developer");
 
-
 /* =========================================================
    CREATE MANUAL DEVELOPER PROFILE
 ========================================================= */
@@ -39,19 +38,14 @@ const createProfile = async (req, res) => {
       data: profile,
     });
   } catch (error) {
-    console.error(
-      "Developer Profile Error:",
-      error.message
-    );
+    console.error("Developer Profile Error:", error.message);
 
     res.status(500).json({
       success: false,
-      message: "Failed to create developer profile",
-      error: error.message,
+      message: error.message || "Failed to create developer profile",
     });
   }
 };
-
 
 /* =========================================================
    ANALYZE GITHUB DEVELOPER
@@ -59,253 +53,104 @@ const createProfile = async (req, res) => {
 
 const analyzeGitHubDeveloper = async (req, res) => {
   try {
-    const { username } = req.params;
+    const rawUsername = req.params.username;
+    const forceRefresh = req.query.refresh === "true";
 
-    if (!username) {
+    if (!rawUsername || !rawUsername.trim()) {
       return res.status(400).json({
         success: false,
         message: "GitHub username is required",
       });
     }
 
-    console.log(
-      `🔍 Analyzing GitHub profile: ${username}`
-    );
+    const cleanUsername = rawUsername.trim();
+    console.log(`🔍 Analyzing GitHub profile: ${cleanUsername}`);
 
-    /* =====================================================
-       GET COMPLETE GITHUB ANALYSIS
-    ===================================================== */
+    const analysis = await analyzeGitHubProfile(cleanUsername, {
+      forceRefresh,
+    });
 
-    const analysis =
-      await analyzeGitHubProfile(username);
-
-    const profile =
-      analysis.profile || {};
-
-    /* =====================================================
-       MAP PROFILE DATA CORRECTLY
-       
-       Important:
-       githubProfileService returns:
-
-       profile.avatar
-       profile.profileUrl
-       profile.publicRepositories
-
-       NOT:
-
-       avatar_url
-       html_url
-       public_repos
-    ===================================================== */
+    const profile = analysis.profile || {};
+    const normalizedHandle = (
+      profile.username || cleanUsername
+    ).toLowerCase();
 
     const developerData = {
-      /* ===================================================
-         BASIC PROFILE
-      =================================================== */
-
-      username:
-        profile.username ||
-        username,
-
-      githubUsername:
-        profile.username ||
-        username,
-
-      avatarUrl:
-        profile.avatar ||
-        null,
-
-      githubUrl:
-        profile.profileUrl ||
-        null,
-
-      bio:
-        profile.bio ||
-        null,
-
-      company:
-        profile.company ||
-        null,
-
-      location:
-        profile.location ||
-        null,
-
-
-      /* ===================================================
-         GITHUB STATS
-      =================================================== */
-
-      publicRepositories:
-        profile.publicRepositories ||
-        0,
-
-      followers:
-        profile.followers ||
-        0,
-
-      following:
-        profile.following ||
-        0,
-
-
-      /* ===================================================
-         SKILLS
-      =================================================== */
-
-      skills:
-        analysis.skills ||
-        [],
-
-      skillConfidence:
-        analysis.skillConfidence ||
-        [],
-
-      skillProficiency:
-        analysis.skillProficiency ||
-        [],
-
-
-      /* ===================================================
-         CONTRIBUTION ANALYSIS
-      =================================================== */
-
-      contributionDepth:
-        analysis.contributionDepth ||
-        {},
-
-
-      /* ===================================================
-         REPOSITORIES
-      =================================================== */
-
-      /*
-        analysis.repositories is NOT an array.
-
-        It contains summary:
-
-        {
-          analyzed: 5,
-          totalStars: 2,
-          totalForks: 0
-        }
-
-        The actual repository details are inside:
-
-        analysis.repositoryAnalysis
-      */
-
-      repositories:
-        analysis.repositoryAnalysis ||
-        [],
-
-
-      /* ===================================================
-         LANGUAGE ANALYSIS
-      =================================================== */
-
-      languageAnalysis:
-        analysis.languageAnalysis ||
-        [],
-
-
-      /* ===================================================
-         TECHNOLOGIES
-      =================================================== */
-
-      technologies:
-        analysis.technologies ||
-        [],
-
-
-      /* ===================================================
-         REPOSITORY ANALYSIS
-      =================================================== */
-
-      repositoryAnalysis:
-        analysis.repositoryAnalysis ||
-        [],
-
-
-      /* ===================================================
-         LAST ANALYZED
-      =================================================== */
-
-      lastAnalyzedAt:
-        new Date(),
+      username: profile.username || cleanUsername,
+      githubUsername: normalizedHandle,
+      avatarUrl: profile.avatar || null,
+      githubUrl: profile.profileUrl || null,
+      bio: profile.bio || null,
+      company: profile.company || null,
+      location: profile.location || null,
+      publicRepositories: profile.publicRepositories || 0,
+      followers: profile.followers || 0,
+      following: profile.following || 0,
+      skills: analysis.skills || [],
+      skillConfidence: analysis.skillConfidence || [],
+      skillProficiency: analysis.skillProficiency || [],
+      contributionDepth: analysis.contributionDepth || {},
+      repositories: analysis.repositoryAnalysis || [],
+      languageAnalysis: analysis.languageAnalysis || [],
+      technologies: analysis.technologies || [],
+      repositoryAnalysis: analysis.repositoryAnalysis || [],
+      lastAnalyzedAt: new Date(),
     };
 
-
-    /* =====================================================
-       SAVE / UPDATE DEVELOPER
-    ===================================================== */
-
-    const developer =
-      await Developer.findOneAndUpdate(
-        {
-          githubUsername:
-            username.toLowerCase(),
-        },
-
+    // Save to MongoDB without breaking the live analysis response if schema/DB hiccups
+    let developer = developerData;
+    try {
+      developer = await Developer.findOneAndUpdate(
+        { githubUsername: normalizedHandle },
         developerData,
-
         {
-          new: true,
+          returnDocument: "after",
           upsert: true,
           runValidators: true,
         }
       );
-
-
-    /* =====================================================
-       SUCCESS RESPONSE
-    ===================================================== */
+    } catch (dbError) {
+      console.error("⚠️ MongoDB Developer Save Warning:", dbError.message);
+    }
 
     res.status(200).json({
       success: true,
-
-      message:
-        "GitHub profile analyzed and saved successfully",
-
+      message: "GitHub profile analyzed successfully",
       data: {
         analysis,
         developer,
       },
     });
-
   } catch (error) {
+    const githubStatus = error.statusCode || error.response?.status;
+    const rawMessage = error.response?.data?.message || error.message;
 
-    console.error(
-      "❌ GitHub Profile Analysis Error:",
-      error.response?.data ||
-        error.message
-    );
+    console.error("❌ GitHub Profile Analysis Error:", rawMessage);
 
-    const statusCode =
-      error.response?.status === 404
-        ? 404
-        : 500;
+    let statusCode = 500;
+    let userMessage = rawMessage || "Failed to analyze GitHub profile";
+
+    if (githubStatus === 404) {
+      statusCode = 404;
+      userMessage = "GitHub user not found. Please check the username.";
+    } else if (githubStatus === 401) {
+      statusCode = 401;
+      userMessage =
+        "GitHub token in server/.env is invalid or expired (401 Bad credentials).";
+    } else if (githubStatus === 429 || githubStatus === 403) {
+      statusCode = 429;
+      userMessage =
+        rawMessage ||
+        "GitHub API rate limit reached. Add a valid GITHUB_TOKEN in server/.env.";
+    }
 
     res.status(statusCode).json({
       success: false,
-
-      message:
-        error.response?.status === 404
-          ? "GitHub user not found"
-          : "Failed to analyze GitHub profile",
-
-      error:
-        error.response?.data?.message ||
-        error.message,
+      message: userMessage,
+      error: rawMessage,
     });
   }
 };
-
-
-/* =========================================================
-   EXPORTS
-========================================================= */
 
 module.exports = {
   createProfile,

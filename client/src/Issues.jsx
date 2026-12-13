@@ -1,0 +1,1119 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangleIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  FileCodeIcon,
+  GitBranchIcon,
+  MessageSquareIcon,
+  SearchIcon,
+  SparklesIcon,
+  StarIcon,
+  TerminalIcon,
+} from "./Icons";
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+const LANGUAGE_OPTIONS = [
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "python", label: "Python" },
+  { value: "java", label: "Java" },
+  { value: "cpp", label: "C++" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+];
+
+const LABEL_OPTIONS = [
+  { value: "good first issue", label: "good first issue" },
+  { value: "help wanted", label: "help wanted" },
+  { value: "bug", label: "bug" },
+  { value: "documentation", label: "documentation" },
+  { value: "enhancement", label: "enhancement" },
+];
+
+const formatLabel = (value) => {
+  if (!value) return "";
+  return String(value)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[-_]/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const getScoreColor = (score) => {
+  if (score >= 75) return "#10b981";
+  if (score >= 55) return "#38bdf8";
+  if (score >= 40) return "#f59e0b";
+  return "#f43f5e";
+};
+
+const formatCount = (num) => {
+  const n = Number(num) || 0;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+};
+
+/* =========================================================
+   ISSUES DISCOVERY COMPONENT
+========================================================= */
+
+function Issues({
+  skills = [],
+  skillProficiency = [],
+  defaultLanguage = "javascript",
+}) {
+  const [language, setLanguage] = useState("javascript");
+  const [label, setLabel] = useState("good first issue");
+  const [difficultyFilter, setDifficultyFilter] = useState("all");
+  const [issues, setIssues] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
+
+  // Sync default language when developer profile loads
+  useEffect(() => {
+    const normalized = String(defaultLanguage || "").toLowerCase();
+    const isSupported = LANGUAGE_OPTIONS.some(
+      (opt) => opt.value === normalized
+    );
+    if (isSupported) {
+      setLanguage(normalized);
+    }
+  }, [defaultLanguage]);
+
+  // Build proficiency-aware skill payload so Advanced devs aren't capped at 35%
+  const matchPayload = useMemo(() => {
+    if (Array.isArray(skillProficiency) && skillProficiency.length > 0) {
+      return skillProficiency.slice(0, 15).map((item) => ({
+        skill: item.skill,
+        proficiency: item.proficiency || item.level || "beginner",
+        score: Number(item.score) || 35,
+      }));
+    }
+    return skills.slice(0, 15);
+  }, [skills, skillProficiency]);
+
+  const findIssues = async () => {
+    setLoading(true);
+    setError("");
+    setHasSearched(true);
+
+    try {
+      const params = new URLSearchParams({
+        language,
+        label,
+        skills: JSON.stringify(matchPayload),
+        page: "1",
+        perPage: "12",
+      });
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/github/issues?${params.toString()}`
+      );
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Failed to load matching open-source issues."
+        );
+      }
+
+      setIssues(result.data?.issues || []);
+    } catch (err) {
+      console.error("Issue Discovery Error:", err);
+      setError(
+        err.message || "Something went wrong while searching for issues."
+      );
+      setIssues([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const visibleIssues = useMemo(() => {
+    if (difficultyFilter === "all") return issues;
+    return issues.filter(
+      (issue) =>
+        String(issue.difficulty?.level || "").toLowerCase() === difficultyFilter
+    );
+  }, [issues, difficultyFilter]);
+
+  return (
+    <section className="issues-section" id="issues">
+      <div className="section-container">
+        <div className="section-top">
+          <div>
+            <span className="eyebrow">
+              <SparklesIcon size={13} />
+              ISSUE DISCOVERY ENGINE
+            </span>
+            <h2 className="section-title">
+              High-signal issues ranked for you.
+            </h2>
+            <p className="section-desc">
+              Every issue is filtered for bot noise and scored across skill
+              fit, description quality, repository health, and complexity.
+            </p>
+          </div>
+        </div>
+
+        {/* FILTER TOOLBAR */}
+        <div className="filter-toolbar">
+          <div className="filter-controls">
+            <div className="filter-group">
+              <label htmlFor="lang-select">Lang</label>
+              <select
+                id="lang-select"
+                className="filter-select"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label htmlFor="label-select">Label</label>
+              <select
+                id="label-select"
+                className="filter-select"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              >
+                {LABEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-pills" role="group" aria-label="Difficulty filter">
+              {["all", "easy", "medium", "hard"].map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`filter-pill ${
+                    difficultyFilter === level ? "active" : ""
+                  }`}
+                  onClick={() => setDifficultyFilter(level)}
+                >
+                  {formatLabel(level)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={findIssues}
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <span className="inline-spinner" />
+                Scoring Issues...
+              </>
+            ) : (
+              <>
+                <SearchIcon size={15} />
+                {hasSearched ? "Refresh Matches" : "Find Matching Issues"}
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* ACTIVE MATCHING SKILLS STRIP */}
+        {matchPayload.length > 0 && (
+          <div className="active-skills-strip">
+            <span>Matching against:</span>
+            {matchPayload.slice(0, 10).map((item, idx) => {
+              const name = typeof item === "string" ? item : item.skill;
+              const level = typeof item === "string" ? null : item.proficiency;
+              return (
+                <span className="active-skill-pill" key={`${name}-${idx}`}>
+                  {formatLabel(name)}
+                  {level && <small>{level}</small>}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* LOADING SKELETONS */}
+        {loading && (
+          <div>
+            {[1, 2, 3].map((n) => (
+              <div className="skeleton-card" key={n}>
+                <div className="skeleton-line lg" />
+                <div className="skeleton-line md" />
+                <div className="skeleton-line sm" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* ERROR */}
+        {error && !loading && (
+          <div className="error-banner" style={{ maxWidth: "100%", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <AlertTriangleIcon size={16} />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={findIssues}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* RESULTS */}
+        {!loading && !error && visibleIssues.length > 0 && (
+          <div>
+            <div className="results-meta-bar">
+              <span>
+                Showing <strong>{visibleIssues.length}</strong> ranked
+                opportunit{visibleIssues.length === 1 ? "y" : "ies"} in{" "}
+                <strong>{formatLabel(language)}</strong>
+              </span>
+              <span>Sorted by Contribly Score</span>
+            </div>
+
+            <div className="issues-list">
+              {visibleIssues.map((issue) => (
+                <IssueCard issue={issue} key={issue.id} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* EMPTY AFTER SEARCH */}
+        {!loading && !error && hasSearched && visibleIssues.length === 0 && (
+          <div className="empty-panel">
+            <div className="empty-panel-icon">
+              <SearchIcon size={20} />
+            </div>
+            <h3>No issues match this filter</h3>
+            <p>
+              Try switching the difficulty filter back to All, or choose
+              another language or GitHub label.
+            </p>
+          </div>
+        )}
+
+        {/* INITIAL STATE */}
+        {!loading && !error && !hasSearched && (
+          <div className="empty-panel">
+            <div className="empty-panel-icon">
+              <SparklesIcon size={20} />
+            </div>
+            <h3>Ready to discover your next Pull Request?</h3>
+            <p>
+              Choose your preferred language and label above, then click{" "}
+              <strong>Find Matching Issues</strong> to score live GitHub
+              issues.
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* =========================================================
+   ANIMATED CIRCULAR SCORE RING
+========================================================= */
+
+function ContributionScoreRing({ score }) {
+  const safeScore = Math.max(0, Math.min(100, Number(score) || 0));
+  const radius = 30;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (safeScore / 100) * circumference;
+  const strokeColor = getScoreColor(safeScore);
+
+  return (
+    <div className="score-ring-wrap">
+      <div className="score-ring-container">
+        <svg className="score-ring-svg" width="74" height="74">
+          <circle className="score-ring-bg" cx="37" cy="37" r={radius} />
+          <circle
+            className="score-ring-fg"
+            cx="37"
+            cy="37"
+            r={radius}
+            stroke={strokeColor}
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+          />
+        </svg>
+        <span className="score-ring-value" style={{ color: strokeColor }}>
+          {safeScore}
+        </span>
+      </div>
+      <span className="score-ring-label">Fit Score</span>
+    </div>
+  );
+}
+
+/* =========================================================
+   ISSUE CARD
+========================================================= */
+
+function IssueCard({ issue }) {
+  const [activeTab, setActiveTab] = useState(null); // null | "intel" | "workspace"
+  const [understanding, setUnderstanding] = useState(null);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelError, setIntelError] = useState("");
+
+  const repositoryName = issue.repository?.name || "Unknown repository";
+  const repositoryUrl = issue.repository?.url || "";
+  const repoStars = issue.repositoryHealth?.repository?.stars;
+  const labels = Array.isArray(issue.labels) ? issue.labels : [];
+
+  const qualityScore = Number(issue.quality?.score) || 0;
+  const repoHealthScore = Number(issue.repositoryHealth?.score) || 0;
+  const skillMatchScore = Number(issue.skillMatch?.score) || 0;
+  const difficultyScore = Number(issue.difficulty?.score) || 0;
+  const contributionScore = Number(issue.contributionScore) || 0;
+
+  const difficultyLevel = String(
+    issue.difficulty?.level || "medium"
+  ).toLowerCase();
+
+  const matchedSkills = issue.skillMatch?.matchedSkills || [];
+  const missingSkills = issue.skillMatch?.missingSkills || [];
+  const explanation = issue.scoreExplanation;
+
+  // Fetch understanding once when either drawer tab is opened (shared between Intel & Workspace)
+  useEffect(() => {
+    if (!activeTab || understanding || intelLoading) return;
+
+    let cancelled = false;
+
+    const loadUnderstanding = async () => {
+      setIntelLoading(true);
+      setIntelError("");
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/github/issues/understand`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: issue.title,
+              description: issue.description || "",
+              labels: issue.labels || [],
+              repository: issue.repository || {},
+              url: issue.url || "",
+            }),
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Failed to analyze repository context."
+          );
+        }
+
+        if (!cancelled) {
+          setUnderstanding(result.data);
+        }
+      } catch (err) {
+        console.error("Issue Understanding Error:", err);
+        if (!cancelled) {
+          setIntelError(
+            err.message || "Could not load repository context for this issue."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIntelLoading(false);
+        }
+      }
+    };
+
+    loadUnderstanding();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, understanding, intelLoading, issue]);
+
+  const toggleTab = (tabName) => {
+    setActiveTab((current) => (current === tabName ? null : tabName));
+  };
+
+  return (
+    <article className="issue-card">
+      <div className="issue-card-header">
+        <div className="issue-card-left">
+          <div className="issue-repo-row">
+            {repositoryUrl ? (
+              <a
+                href={repositoryUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="repo-pill-link"
+              >
+                <GitBranchIcon size={13} />
+                {repositoryName}
+              </a>
+            ) : (
+              <span className="repo-pill-link">
+                <GitBranchIcon size={13} />
+                {repositoryName}
+              </span>
+            )}
+
+            {repoStars !== undefined && (
+              <span className="repo-stars-pill">
+                <StarIcon size={11} />
+                {formatCount(repoStars)}
+              </span>
+            )}
+
+            {issue.repositoryHealth?.repository?.license && (
+              <span className="repo-stars-pill">
+                {issue.repositoryHealth.repository.license}
+              </span>
+            )}
+          </div>
+
+          <a
+            className="issue-card-title"
+            href={issue.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {issue.title}
+          </a>
+
+          {issue.description && (
+            <p className="issue-card-excerpt">
+              {issue.description.replace(/\s+/g, " ").trim().length > 240
+                ? `${issue.description
+                    .replace(/\s+/g, " ")
+                    .trim()
+                    .slice(0, 240)}...`
+                : issue.description.replace(/\s+/g, " ").trim()}
+            </p>
+          )}
+        </div>
+
+        <ContributionScoreRing score={contributionScore} />
+      </div>
+
+      {/* MATCHED / MISSING SKILLS & GITHUB LABELS */}
+      {(matchedSkills.length > 0 ||
+        missingSkills.length > 0 ||
+        labels.length > 0) && (
+        <div className="issue-tags-row">
+          {matchedSkills.map((skill) => (
+            <span className="match-chip matched" key={`match-${skill}`}>
+              <CheckIcon size={11} />
+              {formatLabel(skill)}
+            </span>
+          ))}
+          {missingSkills.slice(0, 3).map((skill) => (
+            <span className="match-chip missing" key={`miss-${skill}`}>
+              Learn: {formatLabel(skill)}
+            </span>
+          ))}
+          {labels.slice(0, 4).map((lbl) => (
+            <span className="gh-label-chip" key={`lbl-${lbl}`}>
+              {lbl}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* 4-FACTOR SCORE BREAKDOWN */}
+      <div className="score-metrics-grid">
+        <MiniMetric label="Skill Match" score={skillMatchScore} />
+        <MiniMetric label="Issue Quality" score={qualityScore} />
+        <MiniMetric label="Repo Health" score={repoHealthScore} />
+        <MiniMetric label="Approachability" score={100 - difficultyScore} />
+      </div>
+
+      {/* WHY THIS ISSUE */}
+      {explanation && (
+        <div className="why-box">
+          <div className="why-header">
+            <SparklesIcon size={14} />
+            <span>
+              {typeof explanation === "string"
+                ? explanation
+                : explanation.summary || "Recommended contribution match"}
+            </span>
+          </div>
+
+          {Array.isArray(explanation.reasons) &&
+            explanation.reasons.length > 0 && (
+              <ul className="why-reasons">
+                {explanation.reasons.slice(0, 4).map((reason, idx) => (
+                  <li key={idx}>
+                    <CheckIcon size={12} />
+                    <span>{reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+          {Array.isArray(explanation.warnings) &&
+            explanation.warnings.length > 0 && (
+              <div className="why-warnings">
+                {explanation.warnings.slice(0, 3).map((warning, idx) => (
+                  <span className="warning-chip" key={idx}>
+                    <AlertTriangleIcon size={11} />
+                    {warning}
+                  </span>
+                ))}
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* FOOTER ACTIONS */}
+      <div className="issue-card-footer">
+        <div className="issue-meta-strip">
+          <span className={`diff-badge diff-${difficultyLevel}`}>
+            {difficultyLevel}
+          </span>
+          <span>
+            <MessageSquareIcon size={13} />
+            {issue.comments || 0} comments
+          </span>
+          {issue.difficulty?.estimatedTime && (
+            <span>
+              <ClockIcon size={13} />
+              ~{Math.round(issue.difficulty.estimatedTime.averageMinutes)} min
+            </span>
+          )}
+        </div>
+
+        <div className="issue-btn-group">
+          <button
+            type="button"
+            className={`action-btn ${activeTab === "intel" ? "active" : ""}`}
+            onClick={() => toggleTab("intel")}
+          >
+            <FileCodeIcon size={14} />
+            Codebase Context
+          </button>
+
+          <button
+            type="button"
+            className={`action-btn ${
+              activeTab === "workspace" ? "active" : ""
+            }`}
+            onClick={() => toggleTab("workspace")}
+          >
+            <TerminalIcon size={14} />
+            Contribution Workspace
+          </button>
+
+          <a
+            href={issue.url}
+            target="_blank"
+            rel="noreferrer"
+            className="action-btn-primary"
+          >
+            GitHub
+            <ArrowUpRightIcon size={14} />
+          </a>
+        </div>
+      </div>
+
+      {/* UNIFIED DRAWER */}
+      {activeTab && (
+        <div className="issue-drawer">
+          <div className="drawer-tabs">
+            <div className="drawer-tab-group">
+              <button
+                type="button"
+                className={`drawer-tab ${
+                  activeTab === "intel" ? "active" : ""
+                }`}
+                onClick={() => setActiveTab("intel")}
+              >
+                <FileCodeIcon size={14} />
+                Issue Intelligence
+              </button>
+              <button
+                type="button"
+                className={`drawer-tab ${
+                  activeTab === "workspace" ? "active" : ""
+                }`}
+                onClick={() => setActiveTab("workspace")}
+              >
+                <TerminalIcon size={14} />
+                Setup Workspace
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="drawer-close-btn"
+              onClick={() => setActiveTab(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="drawer-body">
+            {activeTab === "intel" ? (
+              <IssueIntelligencePanel
+                understanding={understanding}
+                loading={intelLoading}
+                error={intelError}
+                onRetry={() => {
+                  setIntelError("");
+                  setUnderstanding(null);
+                }}
+              />
+            ) : (
+              <ContributionWorkspacePanel
+                issue={issue}
+                setupPlan={understanding?.setupPlan}
+                loading={intelLoading}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* =========================================================
+   ISSUE INTELLIGENCE TAB
+========================================================= */
+
+function IssueIntelligencePanel({ understanding, loading, error, onRetry }) {
+  if (loading) {
+    return (
+      <div className="skeleton-card" style={{ marginBottom: 0 }}>
+        <div className="skeleton-line lg" />
+        <div className="skeleton-line md" />
+        <div className="skeleton-line sm" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="error-banner" style={{ marginTop: 0, maxWidth: "100%", justifyContent: "space-between" }}>
+        <span>{error}</span>
+        <button type="button" className="btn-secondary" onClick={onRetry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!understanding) return null;
+
+  const relevantFiles = understanding.relevantFileDetails || [];
+  const repoCtx = understanding.repositoryContext;
+
+  return (
+    <div>
+      <div className="intel-top-badges">
+        <span className="type-pill">
+          {formatLabel(understanding.problemType || "general")}
+        </span>
+        {(understanding.technologies || []).slice(0, 6).map((tech) => (
+          <span className="gh-label-chip" key={tech}>
+            {tech}
+          </span>
+        ))}
+      </div>
+
+      <div className="intel-grid">
+        {/* LEFT COLUMN */}
+        <div>
+          <div className="intel-block">
+            <span className="card-kicker">PROBLEM BRIEF</span>
+            <h4>What needs to be solved</h4>
+            <p>{understanding.summary}</p>
+          </div>
+
+          <div className="intel-block">
+            <span className="card-kicker">EXECUTION PLAN</span>
+            <h4>What needs to change</h4>
+            <ul className="intel-list">
+              {(understanding.whatNeedsToChange || []).map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="intel-block">
+            <span className="card-kicker">START HERE</span>
+            <h4>First steps</h4>
+            <div className="step-list">
+              {(understanding.firstSteps || []).map((step, idx) => (
+                <div className="step-row" key={idx}>
+                  <span className="step-num">
+                    {String(idx + 1).padStart(2, "0")}
+                  </span>
+                  <p>{step}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN */}
+        <div>
+          <div className="intel-block">
+            <span className="card-kicker">CODEBASE MAP</span>
+            <h4>Likely files to inspect ({relevantFiles.length})</h4>
+
+            {relevantFiles.length > 0 ? (
+              <div className="file-card-list">
+                {relevantFiles.slice(0, 8).map((file, idx) => (
+                  <div className="file-card" key={file.path || idx}>
+                    <div className="file-card-top">
+                      <code className="file-path">{file.path}</code>
+                      <span
+                        className={`strength-badge strength-${
+                          file.strength || "possible"
+                        }`}
+                      >
+                        {file.strength || "possible"}
+                      </span>
+                    </div>
+                    <div className="file-meta-row">
+                      <span>{file.category || "Implementation"}</span>
+                      {Array.isArray(file.matchedKeywords) &&
+                        file.matchedKeywords.length > 0 && (
+                          <span>
+                            Keywords:{" "}
+                            {file.matchedKeywords.slice(0, 3).join(", ")}
+                          </span>
+                        )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p>
+                No direct filename keyword matches found in the repository tree
+                — check the repository README and search for key terms.
+              </p>
+            )}
+          </div>
+
+          {repoCtx?.available && (
+            <div className="intel-block">
+              <span className="card-kicker">REPOSITORY SNAPSHOT</span>
+              <h4>Codebase metadata</h4>
+              <div className="repo-stats-mini">
+                <div className="repo-stat-mini-box">
+                  <span>Files</span>
+                  <strong>{formatCount(repoCtx.fileCount)}</strong>
+                </div>
+                <div className="repo-stat-mini-box">
+                  <span>Stars</span>
+                  <strong>{formatCount(repoCtx.stars)}</strong>
+                </div>
+                <div className="repo-stat-mini-box">
+                  <span>Branch</span>
+                  <strong>{repoCtx.defaultBranch || "main"}</strong>
+                </div>
+              </div>
+              {understanding.contextExplanation && (
+                <p>{understanding.contextExplanation}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   DYNAMIC CONTRIBUTION WORKSPACE TAB
+========================================================= */
+
+function ContributionWorkspacePanel({ issue, setupPlan, loading }) {
+  const storageKey = `contribly_ws_${issue.id}`;
+
+  const [completedSteps, setCompletedSteps] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [copiedId, setCopiedId] = useState(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(completedSteps));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [storageKey, completedSteps]);
+
+  const repoWebUrl = (issue.repository?.url || "").replace(
+    "https://api.github.com/repos/",
+    "https://github.com/"
+  );
+
+  // Use backend's repo-aware setupPlan when available, with clean fallback
+  const steps = useMemo(() => {
+    if (Array.isArray(setupPlan?.steps) && setupPlan.steps.length > 0) {
+      return setupPlan.steps;
+    }
+
+    return [
+      {
+        id: "fork",
+        title: "Fork the repository",
+        description:
+          "Create your own fork on GitHub so you can push a branch and open a Pull Request.",
+        command: repoWebUrl ? `${repoWebUrl}/fork` : "",
+      },
+      {
+        id: "clone",
+        title: "Clone your fork locally",
+        description: "Download your forked repository to your machine.",
+        command: repoWebUrl ? `git clone ${repoWebUrl}.git` : "",
+      },
+      {
+        id: "branch",
+        title: "Create a feature branch",
+        description: "Keep your fix isolated from the default branch.",
+        command: "git checkout -b contribly/fix-issue",
+      },
+      {
+        id: "install",
+        title: "Install dependencies",
+        description: "Install required packages before making changes.",
+        command: "npm install",
+      },
+      {
+        id: "run",
+        title: "Run locally & verify",
+        description: "Make sure the project boots cleanly before editing code.",
+        command: "npm run dev",
+      },
+      {
+        id: "pr",
+        title: "Implement fix & open PR",
+        description:
+          "Make the smallest clean change, run tests, and link this issue in your Pull Request.",
+        command: "",
+      },
+    ];
+  }, [setupPlan, repoWebUrl]);
+
+  const toggleStep = (stepId) => {
+    setCompletedSteps((current) =>
+      current.includes(stepId)
+        ? current.filter((id) => id !== stepId)
+        : [...current, stepId]
+    );
+  };
+
+  const handleCopy = async (stepId, command) => {
+    if (!command) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopiedId(stepId);
+      setTimeout(() => {
+        setCopiedId((curr) => (curr === stepId ? null : curr));
+      }, 1800);
+    } catch (err) {
+      console.error("Clipboard copy failed:", err);
+    }
+  };
+
+  const validDoneCount = steps.filter((s) =>
+    completedSteps.includes(s.id)
+  ).length;
+  const progress =
+    steps.length > 0 ? Math.round((validDoneCount / steps.length) * 100) : 0;
+
+  return (
+    <div>
+      <div className="workspace-top">
+        <div>
+          <span className="card-kicker">
+            INTERACTIVE CHECKLIST
+            {setupPlan?.packageManager
+              ? ` · DETECTED ${setupPlan.packageManager.toUpperCase()}`
+              : ""}
+          </span>
+          <h4>
+            Contribute to {issue.repository?.name || "this repository"}
+          </h4>
+          <p>
+            {loading
+              ? "Detecting package manager, environment templates, and test scripts..."
+              : "Progress is automatically saved in your browser so you can pick up anytime."}
+          </p>
+        </div>
+
+        <div className="workspace-progress-box">
+          <div className="workspace-progress-head">
+            <strong>{progress}%</strong>
+            <span>
+              {validDoneCount}/{steps.length} done
+            </span>
+          </div>
+          <div className="workspace-bar">
+            <div
+              className="workspace-bar-fill"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="workspace-steps-list">
+        {steps.map((step, idx) => {
+          const isDone = completedSteps.includes(step.id);
+          const isCopied = copiedId === step.id;
+          const isLinkCommand =
+            typeof step.command === "string" &&
+            (step.command.startsWith("http") ||
+              step.command.startsWith("Open issue:"));
+
+          return (
+            <div className={`ws-step ${isDone ? "done" : ""}`} key={step.id}>
+              <button
+                type="button"
+                className="ws-check-btn"
+                onClick={() => toggleStep(step.id)}
+                aria-label={`Toggle step ${step.title}`}
+              >
+                {isDone ? (
+                  <CheckIcon size={14} />
+                ) : (
+                  String(idx + 1).padStart(2, "0")
+                )}
+              </button>
+
+              <div className="ws-step-body">
+                <div className="ws-step-title-row">
+                  <h5>{step.title}</h5>
+                </div>
+                <p>{step.description}</p>
+
+                {step.command && !isLinkCommand && (
+                  <div className="terminal-cmd">
+                    <span className="terminal-prompt">$</span>
+                    <code className="terminal-code">{step.command}</code>
+                    <button
+                      type="button"
+                      className={`copy-btn ${isCopied ? "copied" : ""}`}
+                      onClick={() => handleCopy(step.id, step.command)}
+                    >
+                      {isCopied ? (
+                        <>
+                          <CheckIcon size={12} />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <CopyIcon size={12} />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="ws-footer-banner">
+        <div>
+          <strong>
+            {progress === 100
+              ? "Setup complete — you are ready to ship your PR."
+              : "Complete the local baseline before writing code."}
+          </strong>
+          <p>
+            Switch to the Issue Intelligence tab anytime to review relevant
+            source files.
+          </p>
+        </div>
+
+        <div style={{ display: "flex", gap: 10 }}>
+          {repoWebUrl && (
+            <a
+              href={repoWebUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary"
+            >
+              Open Repo
+              <ArrowUpRightIcon size={14} />
+            </a>
+          )}
+          {issue.url && (
+            <a
+              href={issue.url}
+              target="_blank"
+              rel="noreferrer"
+              className="action-btn-primary"
+              style={{ height: 40 }}
+            >
+              Open Issue
+              <ArrowUpRightIcon size={14} />
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   MINI SCORE METRIC
+========================================================= */
+
+function MiniMetric({ label, score }) {
+  const safeScore = Math.max(0, Math.min(100, Number(score) || 0));
+  const fillColor = getScoreColor(safeScore);
+
+  return (
+    <div>
+      <div className="mini-metric-top">
+        <span>{label}</span>
+        <strong>{safeScore}</strong>
+      </div>
+      <div className="mini-bar">
+        <div
+          className="mini-bar-fill"
+          style={{ width: `${safeScore}%`, backgroundColor: fillColor }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default Issues;
