@@ -1,8 +1,31 @@
 const express = require("express");
-const { getIssues } = require("../controllers/githubController");
+
+const {
+  getIssues,
+  understandIssue,
+} = require("../controllers/githubController");
 
 const router = express.Router();
 
-router.get("/issues", getIssues);
+
+/* =========================================================
+   GET OPEN-SOURCE ISSUES
+========================================================= */
+
+router.get(
+  "/issues",
+  getIssues
+);
+
+
+/* =========================================================
+   UNDERSTAND AN ISSUE
+========================================================= */
+
+router.post(
+  "/issues/understand",
+  understandIssue
+);
+
 
 module.exports = router;

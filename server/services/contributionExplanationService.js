@@ -1,60 +1,34 @@
 const getScoreTier = (score) => {
   if (score >= 85) {
-    return {
-      label: "Excellent contribution opportunity",
-      level: "excellent",
-    };
+    return { label: "Excellent contribution opportunity", level: "excellent" };
   }
-
   if (score >= 70) {
-    return {
-      label: "Great contribution opportunity",
-      level: "great",
-    };
+    return { label: "Great contribution opportunity", level: "great" };
   }
-
   if (score >= 55) {
-    return {
-      label: "Good contribution opportunity",
-      level: "good",
-    };
+    return { label: "Good contribution opportunity", level: "good" };
   }
-
   if (score >= 40) {
-    return {
-      label: "Possible contribution opportunity",
-      level: "possible",
-    };
+    return { label: "Possible contribution opportunity", level: "possible" };
   }
-
-  return {
-    label: "Low-fit contribution opportunity",
-    level: "low",
-  };
+  return { label: "Low-fit contribution opportunity", level: "low" };
 };
 
 const getSkillReasons = (skillMatch) => {
   const reasons = [];
-
   const matchedSkills = skillMatch?.matchedSkills || [];
   const missingSkills = skillMatch?.missingSkills || [];
 
   if (matchedSkills.length > 0) {
-    const formattedSkills = matchedSkills.join(", ");
-
     reasons.push(
-      `Your ${formattedSkills} skill${
+      `Your ${matchedSkills.join(", ")} skill${
         matchedSkills.length > 1 ? "s" : ""
       } match this issue`
     );
   }
 
   if (missingSkills.length > 0) {
-    const formattedSkills = missingSkills.join(", ");
-
-    reasons.push(
-      `You may need knowledge of ${formattedSkills}`
-    );
+    reasons.push(`You may need knowledge of ${missingSkills.join(", ")}`);
   }
 
   return reasons;
@@ -62,10 +36,7 @@ const getSkillReasons = (skillMatch) => {
 
 const getQualityReasons = (quality) => {
   const reasons = [];
-
-  if (!quality) {
-    return reasons;
-  }
+  if (!quality) return reasons;
 
   if (quality.score >= 75) {
     reasons.push("Issue has strong quality signals");
@@ -76,15 +47,12 @@ const getQualityReasons = (quality) => {
   if (quality.breakdown?.descriptionScore >= 12) {
     reasons.push("Issue has a clear and detailed description");
   }
-
   if (quality.breakdown?.freshnessScore >= 8) {
     reasons.push("Issue was recently updated");
   }
-
   if (quality.breakdown?.activityScore >= 8) {
     reasons.push("Issue has active discussion");
   }
-
   if (quality.breakdown?.labelScore >= 10) {
     reasons.push("Issue has useful contributor-friendly labels");
   }
@@ -94,10 +62,7 @@ const getQualityReasons = (quality) => {
 
 const getRepositoryReasons = (repositoryHealth) => {
   const reasons = [];
-
-  if (!repositoryHealth) {
-    return reasons;
-  }
+  if (!repositoryHealth) return reasons;
 
   if (repositoryHealth.score >= 75) {
     reasons.push("Repository appears healthy and active");
@@ -106,17 +71,19 @@ const getRepositoryReasons = (repositoryHealth) => {
   }
 
   const repository = repositoryHealth.repository;
-
-  if (!repository) {
-    return reasons;
-  }
+  if (!repository) return reasons;
 
   if (repository.stars >= 1000) {
     reasons.push("Repository has a strong developer community");
   }
 
   if (repository.pushedAt) {
-    reasons.push("Repository has recent development activity");
+    const daysSincePush =
+      (Date.now() - new Date(repository.pushedAt).getTime()) /
+      (1000 * 60 * 60 * 24);
+    if (daysSincePush <= 30) {
+      reasons.push("Repository has recent development activity");
+    }
   }
 
   if (repository.archived) {
@@ -128,19 +95,14 @@ const getRepositoryReasons = (repositoryHealth) => {
 
 const getDifficultyReasons = (difficulty) => {
   const reasons = [];
-
-  if (!difficulty) {
-    return reasons;
-  }
+  if (!difficulty) return reasons;
 
   if (difficulty.level === "easy") {
     reasons.push("Issue appears beginner-friendly");
   }
-
   if (difficulty.level === "medium") {
     reasons.push("Issue has moderate implementation complexity");
   }
-
   if (difficulty.level === "hard") {
     reasons.push("Issue may require significant implementation effort");
   }
@@ -152,15 +114,9 @@ const getDifficultyReasons = (difficulty) => {
   }
 
   if (difficulty.estimatedTime) {
-    const {
-      minMinutes,
-      maxMinutes,
-    } = difficulty.estimatedTime;
-
+    const { minMinutes, maxMinutes } = difficulty.estimatedTime;
     if (minMinutes === maxMinutes) {
-      reasons.push(
-        `Estimated work time is around ${minMinutes} minutes`
-      );
+      reasons.push(`Estimated work time is around ${minMinutes} minutes`);
     } else {
       reasons.push(
         `Estimated work time is around ${minMinutes}-${maxMinutes} minutes`
@@ -171,37 +127,25 @@ const getDifficultyReasons = (difficulty) => {
   return reasons;
 };
 
-const getWarnings = ({
-  quality,
-  repositoryHealth,
-  skillMatch,
-  difficulty,
-}) => {
+const getWarnings = ({ quality, repositoryHealth, skillMatch, difficulty }) => {
   const warnings = [];
 
   if (quality?.signals?.isBotAuthor) {
     warnings.push("Issue was created by a bot");
   }
-
   if (quality?.signals?.isAutomatedIssue) {
     warnings.push("Issue appears to be automated");
   }
-
   if (repositoryHealth?.repository?.archived) {
     warnings.push("Repository is archived");
   }
-
-  if (
-    skillMatch?.missingSkills &&
-    skillMatch.missingSkills.length > 0
-  ) {
+  if (skillMatch?.missingSkills && skillMatch.missingSkills.length > 0) {
     warnings.push(
       `You are missing ${skillMatch.missingSkills.length} relevant skill${
         skillMatch.missingSkills.length > 1 ? "s" : ""
       }`
     );
   }
-
   if (difficulty?.level === "hard") {
     warnings.push("This issue may be difficult for a beginner");
   }
