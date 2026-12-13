@@ -1,454 +1,170 @@
 const githubService = require("../services/githubService");
-
-const {
-  createDeveloperProfile,
-} = require("../services/developerProfileService");
-
-const {
-  analyzeGitHubProfile,
-} = require("../services/githubProfileService");
-
 const {
   generateIssueUnderstanding,
 } = require("../services/issueUnderstandingService");
 
-const Developer = require("../models/Developer");
-
-
-/* =========================================================
-   PARSE SKILLS
-========================================================= */
-
 const parseSkills = (skills) => {
-  if (!skills) {
-    return [];
-  }
+  if (!skills) return [];
+  if (Array.isArray(skills)) return skills;
+
+  const raw = String(skills).trim();
+  if (!raw) return [];
 
   try {
-    const parsed = JSON.parse(skills);
-
+    const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       return parsed;
     }
-  } catch (error) {
-    // Fall back to comma-separated skills
+  } catch {
+    // Fall back to comma-separated strings
   }
 
-  return skills
+  return raw
     .split(",")
     .map((skill) => skill.trim())
     .filter(Boolean);
 };
 
+const getGitHubErrorResponse = (error, fallbackMessage) => {
+  const status = error.statusCode || error.response?.status;
+  const rawMessage = error.response?.data?.message || error.message;
 
-/* =========================================================
-   GET GITHUB ISSUES
-========================================================= */
+  if (status === 401) {
+    return {
+      statusCode: 401,
+      message:
+        "GitHub token in server/.env is invalid or expired (401 Bad credentials).",
+      error: rawMessage,
+    };
+  }
+
+  if (status === 429 || status === 403) {
+    const isSecondary = /secondary rate limit/i.test(rawMessage || "");
+    return {
+      statusCode: 429,
+      message: isSecondary
+        ? "GitHub burst limit reached due to rapid searches. Please wait 60 seconds and click Retry."
+        : "GitHub API rate limit reached. Please wait a minute and try again.",
+      error: rawMessage,
+    };
+  }
+
+  if (status === 422) {
+    return {
+      statusCode: 400,
+      message:
+        "Invalid organization or repository name. Example: oppia or facebook/react",
+      error: rawMessage,
+    };
+  }
+
+  return {
+    statusCode: status && status >= 400 && status < 600 ? status : 500,
+    message: rawMessage || fallbackMessage,
+    error: rawMessage,
+  };
+};
 
 const getIssues = async (req, res) => {
   try {
     const {
       language = "javascript",
-      label = "good first issue",
+      label = "all",
       skills = "",
       page = 1,
-      perPage = 10,
+      perPage = 15,
+      mode = "popular",
+      experienceLevel = "all",
+      target = "",
+      unassignedOnly = "true",
+      noLinkedPr = "true",
     } = req.query;
 
     const developerSkills = parseSkills(skills);
+    const safePage = Math.max(1, Number(page) || 1);
+    const safePerPage = Math.min(30, Math.max(1, Number(perPage) || 15));
 
     const issues = await githubService.searchIssues({
       language,
       label,
       skills: developerSkills,
-      page: Number(page),
-      perPage: Number(perPage),
+      page: safePage,
+      perPage: safePerPage,
+      mode,
+      experienceLevel,
+      target,
+      unassignedOnly: unassignedOnly !== "false",
+      noLinkedPr: noLinkedPr !== "false",
     });
 
     res.status(200).json({
       success: true,
       data: issues,
     });
-
   } catch (error) {
-
-    console.error(
-      "GitHub API Error:",
-      error.response?.data || error.message
+    const errRes = getGitHubErrorResponse(
+      error,
+      "Failed to fetch GitHub issues"
     );
+    console.error("❌ GitHub Issues Error:", errRes.error);
 
-    res.status(
-      error.response?.status || 500
-    ).json({
+    res.status(errRes.statusCode).json({
       success: false,
-      message: "Failed to fetch GitHub issues",
-      error:
-        error.response?.data?.message ||
-        error.message,
+      message: errRes.message,
+      error: errRes.error,
     });
   }
 };
 
-
-/* =========================================================
-   CREATE MANUAL DEVELOPER PROFILE
-========================================================= */
-
-const createProfile = async (req, res) => {
+const understandIssue = async (req, res) => {
   try {
-
-    const {
-      username = null,
-      githubUsername = null,
-      skills = [],
-    } = req.body;
-
-    if (!Array.isArray(skills)) {
-
-      return res.status(400).json({
-        success: false,
-        message:
-          "Skills must be provided as an array",
-      });
-
-    }
-
-    const profile =
-      createDeveloperProfile({
-        username,
-        githubUsername,
-        skills,
-      });
-
-    res.status(200).json({
-      success: true,
-      data: profile,
-    });
-
-  } catch (error) {
-
-    console.error(
-      "Developer Profile Error:",
-      error.message
-    );
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to create developer profile",
-      error: error.message,
-    });
-  }
-};
-
-
-/* =========================================================
-   ANALYZE GITHUB DEVELOPER
-========================================================= */
-
-const analyzeGitHubDeveloper = async (
-  req,
-  res
-) => {
-
-  try {
-
-    const { username } =
-      req.params;
-
-
-    if (!username) {
-
-      return res.status(400).json({
-        success: false,
-        message:
-          "GitHub username is required",
-      });
-
-    }
-
-
-    console.log(
-      `🔍 Analyzing GitHub profile: ${username}`
-    );
-
-
-    const analysis =
-      await analyzeGitHubProfile(
-        username
-      );
-
-
-    const profile =
-      analysis.profile || {};
-
-
-    const developerData = {
-
-      username:
-        profile.username ||
-        username,
-
-      githubUsername:
-        profile.username ||
-        username,
-
-      avatarUrl:
-        profile.avatar ||
-        null,
-
-      githubUrl:
-        profile.profileUrl ||
-        null,
-
-      bio:
-        profile.bio ||
-        null,
-
-      company:
-        profile.company ||
-        null,
-
-      location:
-        profile.location ||
-        null,
-
-      publicRepositories:
-        profile.publicRepositories ||
-        0,
-
-      followers:
-        profile.followers ||
-        0,
-
-      following:
-        profile.following ||
-        0,
-
-      skills:
-        analysis.skills ||
-        [],
-
-      skillConfidence:
-        analysis.skillConfidence ||
-        [],
-
-      skillProficiency:
-        analysis.skillProficiency ||
-        [],
-
-      contributionDepth:
-        analysis.contributionDepth ||
-        {},
-
-      repositories:
-        analysis.repositoryAnalysis ||
-        [],
-
-      languageAnalysis:
-        analysis.languageAnalysis ||
-        [],
-
-      technologies:
-        analysis.technologies ||
-        [],
-
-      repositoryAnalysis:
-        analysis.repositoryAnalysis ||
-        [],
-
-      lastAnalyzedAt:
-        new Date(),
-    };
-
-
-    const developer =
-      await Developer.findOneAndUpdate(
-
-        {
-          githubUsername:
-            username.toLowerCase(),
-        },
-
-        developerData,
-
-        {
-          returnDocument: "after",
-          upsert: true,
-          runValidators: true,
-        }
-      );
-
-
-    res.status(200).json({
-
-      success: true,
-
-      message:
-        "GitHub profile analyzed and saved successfully",
-
-      data: {
-        analysis,
-        developer,
-      },
-
-    });
-
-  } catch (error) {
-
-    console.error(
-      "❌ GitHub Profile Analysis Error:",
-      error.response?.data ||
-        error.message
-    );
-
-
-    const statusCode =
-      error.response?.status === 404
-        ? 404
-        : 500;
-
-
-    res.status(statusCode).json({
-
-      success: false,
-
-      message:
-        error.response?.status === 404
-          ? "GitHub user not found"
-          : "Failed to analyze GitHub profile",
-
-      error:
-        error.response?.data?.message ||
-        error.message,
-
-    });
-  }
-};
-
-
-/* =========================================================
-   UNDERSTAND GITHUB ISSUE
-========================================================= */
-
-const understandIssue = async (
-  req,
-  res
-) => {
-
-  try {
-
     const {
       title,
       description = "",
       labels = [],
       repository = {},
       url = "",
-    } = req.body;
+    } = req.body || {};
 
-
-    /* -----------------------------------------------------
-       VALIDATION
-    ----------------------------------------------------- */
-
-    if (!title) {
-
+    if (!title || !String(title).trim()) {
       return res.status(400).json({
-
         success: false,
-
-        message:
-          "Issue title is required",
-
+        message: "Issue title is required",
       });
-
     }
 
+    console.log(`🧠 Understanding GitHub issue: ${title}`);
 
-    console.log(
-      `🧠 Understanding GitHub issue: ${title}`
-    );
-
-
-    /* -----------------------------------------------------
-       GENERATE UNDERSTANDING
-
-       IMPORTANT:
-       generateIssueUnderstanding is async because it
-       fetches repository context from GitHub.
-
-       Therefore await is REQUIRED here.
-    ----------------------------------------------------- */
-
-    const understanding =
-      await generateIssueUnderstanding({
-
-        title,
-
-        description,
-
-        labels,
-
-        repository,
-
-        url,
-
-      });
-
-
-    /* -----------------------------------------------------
-       RESPONSE
-    ----------------------------------------------------- */
-
-    res.status(200).json({
-
-      success: true,
-
-      message:
-        "Issue understanding generated successfully",
-
-      data:
-        understanding,
-
+    const understanding = await generateIssueUnderstanding({
+      title: String(title).trim(),
+      description: String(description || ""),
+      labels: Array.isArray(labels) ? labels : [],
+      repository:
+        repository && typeof repository === "object" ? repository : {},
+      url: String(url || ""),
     });
 
+    res.status(200).json({
+      success: true,
+      message: "Issue understanding generated successfully",
+      data: understanding,
+    });
   } catch (error) {
-
-    console.error(
-      "❌ Issue Understanding Error:",
-      error.response?.data ||
-        error.message
+    const errRes = getGitHubErrorResponse(
+      error,
+      "Failed to understand GitHub issue"
     );
+    console.error("❌ Issue Understanding Error:", errRes.error);
 
-
-    res.status(500).json({
-
+    res.status(errRes.statusCode).json({
       success: false,
-
-      message:
-        "Failed to understand GitHub issue",
-
-      error:
-        error.response?.data?.message ||
-        error.message,
-
+      message: errRes.message,
+      error: errRes.error,
     });
   }
 };
 
-
-/* =========================================================
-   EXPORT CONTROLLERS
-========================================================= */
-
 module.exports = {
-
   getIssues,
-
-  createProfile,
-
-  analyzeGitHubDeveloper,
-
   understandIssue,
-
 };

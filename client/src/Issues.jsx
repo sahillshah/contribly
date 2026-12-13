@@ -9,6 +9,7 @@ import {
   GitBranchIcon,
   MessageSquareIcon,
   SearchIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   StarIcon,
   TerminalIcon,
@@ -16,6 +17,51 @@ import {
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+const EXPERIENCE_TRACKS = [
+  {
+    id: "all",
+    label: "All Levels",
+    defaultLabel: "all",
+    desc: "Balanced mix across all complexities",
+  },
+  {
+    id: "beginner",
+    label: "Beginner",
+    defaultLabel: "good first issue",
+    desc: "Starter-friendly & well-scoped issues",
+  },
+  {
+    id: "intermediate",
+    label: "Intermediate",
+    defaultLabel: "help wanted",
+    desc: "Real bugs, features & mid-size PRs",
+  },
+  {
+    id: "advanced",
+    label: "Advanced",
+    defaultLabel: "all",
+    desc: "Complex bugs, perf, security & core architecture",
+  },
+];
+
+const DISCOVERY_MODES = [
+  {
+    id: "popular",
+    label: "Big Projects (1k+ ★)",
+    hint: "High-star production repositories across GitHub",
+  },
+  {
+    id: "gsoc",
+    label: "GSoC Organizations",
+    hint: "Active recurring Google Summer of Code orgs",
+  },
+  {
+    id: "latest",
+    label: "All GitHub",
+    hint: "Top reacted open issues across every repo",
+  },
+];
 
 const LANGUAGE_OPTIONS = [
   { value: "javascript", label: "JavaScript" },
@@ -28,11 +74,23 @@ const LANGUAGE_OPTIONS = [
 ];
 
 const LABEL_OPTIONS = [
+  { value: "all", label: "Any open issue" },
   { value: "good first issue", label: "good first issue" },
   { value: "help wanted", label: "help wanted" },
   { value: "bug", label: "bug" },
-  { value: "documentation", label: "documentation" },
   { value: "enhancement", label: "enhancement" },
+  { value: "performance", label: "performance" },
+  { value: "security", label: "security" },
+  { value: "documentation", label: "documentation" },
+];
+
+const QUICK_ORGS = [
+  "vercel",
+  "facebook",
+  "oppia",
+  "RocketChat",
+  "django",
+  "kubernetes",
 ];
 
 const formatLabel = (value) => {
@@ -56,6 +114,31 @@ const formatCount = (num) => {
   return String(n);
 };
 
+const inferExperienceLevel = (skillProficiency = []) => {
+  if (!Array.isArray(skillProficiency) || skillProficiency.length === 0) {
+    return null;
+  }
+
+  const topSkills = skillProficiency.slice(0, 5);
+  const hasAdvanced = topSkills.some(
+    (s) => String(s.level || s.proficiency).toLowerCase() === "advanced"
+  );
+  const avgScore =
+    topSkills.reduce((sum, s) => sum + (Number(s.score) || 0), 0) /
+    topSkills.length;
+
+  if (hasAdvanced || avgScore >= 72) return "advanced";
+  if (
+    topSkills.some(
+      (s) => String(s.level || s.proficiency).toLowerCase() === "intermediate"
+    ) ||
+    avgScore >= 45
+  ) {
+    return "intermediate";
+  }
+  return "beginner";
+};
+
 /* =========================================================
    ISSUES DISCOVERY COMPONENT
 ========================================================= */
@@ -65,11 +148,20 @@ function Issues({
   skillProficiency = [],
   defaultLanguage = "javascript",
 }) {
+  const [mode, setMode] = useState("popular");
+  const [experienceLevel, setExperienceLevel] = useState("all");
+  const [autoDetectedLevel, setAutoDetectedLevel] = useState(null);
   const [language, setLanguage] = useState("javascript");
-  const [label, setLabel] = useState("good first issue");
+  const [label, setLabel] = useState("all");
+  const [target, setTarget] = useState("");
+  const [claimableOnly, setClaimableOnly] = useState(true);
   const [difficultyFilter, setDifficultyFilter] = useState("all");
+
   const [issues, setIssues] = useState([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
 
@@ -84,7 +176,19 @@ function Issues({
     }
   }, [defaultLanguage]);
 
-  // Build proficiency-aware skill payload so Advanced devs aren't capped at 35%
+  // Auto-calibrate experience track when a developer profile is analyzed
+  useEffect(() => {
+    const inferred = inferExperienceLevel(skillProficiency);
+    if (inferred) {
+      setAutoDetectedLevel(inferred);
+      setExperienceLevel(inferred);
+      const track = EXPERIENCE_TRACKS.find((t) => t.id === inferred);
+      if (track) {
+        setLabel(track.defaultLabel);
+      }
+    }
+  }, [skillProficiency]);
+
   const matchPayload = useMemo(() => {
     if (Array.isArray(skillProficiency) && skillProficiency.length > 0) {
       return skillProficiency.slice(0, 15).map((item) => ({
@@ -96,18 +200,46 @@ function Issues({
     return skills.slice(0, 15);
   }, [skills, skillProficiency]);
 
-  const findIssues = async () => {
-    setLoading(true);
+  const handleSelectTrack = (track) => {
+    setExperienceLevel(track.id);
+    setLabel(track.defaultLabel);
+    setDifficultyFilter("all");
+  };
+
+  const fetchIssues = async ({
+    targetPage = 1,
+    append = false,
+    overrideTarget,
+    overrideMode,
+    overrideExp,
+    overrideLabel,
+  } = {}) => {
+    const activeTarget =
+      overrideTarget !== undefined ? overrideTarget : target;
+    const activeMode = overrideMode || mode;
+    const activeExp = overrideExp || experienceLevel;
+    const activeLabel = overrideLabel !== undefined ? overrideLabel : label;
+
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      setHasSearched(true);
+    }
     setError("");
-    setHasSearched(true);
 
     try {
       const params = new URLSearchParams({
+        mode: activeMode,
+        experienceLevel: activeExp,
         language,
-        label,
+        label: activeLabel,
+        target: activeTarget.trim(),
+        unassignedOnly: String(claimableOnly),
+        noLinkedPr: String(claimableOnly),
         skills: JSON.stringify(matchPayload),
-        page: "1",
-        perPage: "12",
+        page: String(targetPage),
+        perPage: "15",
       });
 
       const response = await fetch(
@@ -121,16 +253,42 @@ function Issues({
         );
       }
 
-      setIssues(result.data?.issues || []);
+      const incoming = result.data?.issues || [];
+
+      if (append) {
+        setIssues((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const uniqueNew = incoming.filter((item) => !seen.has(item.id));
+          return [...prev, ...uniqueNew];
+        });
+      } else {
+        setIssues(incoming);
+      }
+
+      setPage(targetPage);
+      setHasMore(Boolean(result.data?.hasMore));
     } catch (err) {
       console.error("Issue Discovery Error:", err);
       setError(
         err.message || "Something went wrong while searching for issues."
       );
-      setIssues([]);
+      if (!append) {
+        setIssues([]);
+      }
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
+  };
+
+  const handleSearch = (e) => {
+    if (e) e.preventDefault();
+    fetchIssues({ targetPage: 1, append: false });
+  };
+
+  const handleQuickOrg = (orgName) => {
+    setTarget(orgName);
+    fetchIssues({ targetPage: 1, append: false, overrideTarget: orgName });
   };
 
   const visibleIssues = useMemo(() => {
@@ -148,20 +306,68 @@ function Issues({
           <div>
             <span className="eyebrow">
               <SparklesIcon size={13} />
-              ISSUE DISCOVERY ENGINE
+              OPEN-SOURCE DISCOVERY ENGINE
             </span>
             <h2 className="section-title">
-              High-signal issues ranked for you.
+              Issues calibrated to your level.
             </h2>
             <p className="section-desc">
-              Every issue is filtered for bot noise and scored across skill
-              fit, description quality, repository health, and complexity.
+              Built for every developer — from first-time contributors to
+              senior engineers shipping complex fixes in 1,000+ star projects
+              and GSoC organizations.
             </p>
           </div>
         </div>
 
+        {/* EXPERIENCE TRACK SELECTOR (BEGINNER -> ADVANCED) */}
+        <div className="track-selector-bar">
+          <div className="track-selector-header">
+            <span className="card-kicker">DEVELOPER TRACK</span>
+            {autoDetectedLevel && (
+              <span className="auto-track-badge">
+                Auto-calibrated from your profile: {formatLabel(autoDetectedLevel)}
+              </span>
+            )}
+          </div>
+          <div className="track-grid">
+            {EXPERIENCE_TRACKS.map((track) => (
+              <button
+                key={track.id}
+                type="button"
+                className={`track-btn ${
+                  experienceLevel === track.id ? "active" : ""
+                }`}
+                onClick={() => handleSelectTrack(track)}
+              >
+                <strong>{track.label}</strong>
+                <span>{track.desc}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* DISCOVERY SCOPE TABS */}
+        <div className="mode-tabs-bar">
+          {DISCOVERY_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`mode-tab-btn ${
+                mode === m.id && !target.trim() ? "active" : ""
+              }`}
+              onClick={() => {
+                setMode(m.id);
+                setTarget("");
+              }}
+            >
+              <strong>{m.label}</strong>
+              <span>{m.hint}</span>
+            </button>
+          ))}
+        </div>
+
         {/* FILTER TOOLBAR */}
-        <div className="filter-toolbar">
+        <form className="filter-toolbar" onSubmit={handleSearch}>
           <div className="filter-controls">
             <div className="filter-group">
               <label htmlFor="lang-select">Lang</label>
@@ -195,40 +401,90 @@ function Issues({
               </select>
             </div>
 
-            <div className="filter-pills" role="group" aria-label="Difficulty filter">
-              {["all", "easy", "medium", "hard"].map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  className={`filter-pill ${
-                    difficultyFilter === level ? "active" : ""
-                  }`}
-                  onClick={() => setDifficultyFilter(level)}
-                >
-                  {formatLabel(level)}
-                </button>
-              ))}
+            <div className="filter-group target-input-group">
+              <label htmlFor="target-input">Org/Repo</label>
+              <input
+                id="target-input"
+                type="text"
+                className="filter-text-input"
+                placeholder="e.g. vercel or facebook/react"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              />
             </div>
+
+            <button
+              type="button"
+              className={`claimable-toggle ${claimableOnly ? "active" : ""}`}
+              onClick={() => setClaimableOnly((v) => !v)}
+              title="Only show issues with no assignee and no linked Pull Request"
+            >
+              <ShieldCheckIcon size={14} />
+              Unassigned & No PR
+            </button>
           </div>
 
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={findIssues}
-            disabled={loading}
-          >
+          <button type="submit" className="btn-primary" disabled={loading}>
             {loading ? (
               <>
                 <span className="inline-spinner" />
-                Scoring Issues...
+                Scanning...
               </>
             ) : (
               <>
                 <SearchIcon size={15} />
-                {hasSearched ? "Refresh Matches" : "Find Matching Issues"}
+                {hasSearched ? "Search Issues" : "Find Matching Issues"}
               </>
             )}
           </button>
+        </form>
+
+        {/* QUICK TARGET ORGS & DIFFICULTY FILTER */}
+        <div className="subfilter-row">
+          <div className="quick-orgs-strip">
+            <span>Quick target org:</span>
+            {QUICK_ORGS.map((org) => (
+              <button
+                key={org}
+                type="button"
+                className={`sample-chip ${
+                  target.toLowerCase() === org.toLowerCase() ? "active-chip" : ""
+                }`}
+                onClick={() => handleQuickOrg(org)}
+                disabled={loading}
+              >
+                {org}
+              </button>
+            ))}
+            {target && (
+              <button
+                type="button"
+                className="clear-target-btn"
+                onClick={() => setTarget("")}
+              >
+                Clear org
+              </button>
+            )}
+          </div>
+
+          <div
+            className="filter-pills"
+            role="group"
+            aria-label="Difficulty filter"
+          >
+            {["all", "easy", "medium", "hard"].map((level) => (
+              <button
+                key={level}
+                type="button"
+                className={`filter-pill ${
+                  difficultyFilter === level ? "active" : ""
+                }`}
+                onClick={() => setDifficultyFilter(level)}
+              >
+                {formatLabel(level)}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* ACTIVE MATCHING SKILLS STRIP */}
@@ -263,7 +519,10 @@ function Issues({
 
         {/* ERROR */}
         {error && !loading && (
-          <div className="error-banner" style={{ maxWidth: "100%", justifyContent: "space-between" }}>
+          <div
+            className="error-banner"
+            style={{ maxWidth: "100%", justifyContent: "space-between" }}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <AlertTriangleIcon size={16} />
               <span>{error}</span>
@@ -271,7 +530,7 @@ function Issues({
             <button
               type="button"
               className="btn-secondary"
-              onClick={findIssues}
+              onClick={handleSearch}
             >
               Retry
             </button>
@@ -283,11 +542,18 @@ function Issues({
           <div>
             <div className="results-meta-bar">
               <span>
-                Showing <strong>{visibleIssues.length}</strong> ranked
-                opportunit{visibleIssues.length === 1 ? "y" : "ies"} in{" "}
-                <strong>{formatLabel(language)}</strong>
+                Showing <strong>{visibleIssues.length}</strong> ranked{" "}
+                <strong>{formatLabel(experienceLevel)}</strong> opportunit
+                {visibleIssues.length === 1 ? "y" : "ies"}
+                {target.trim()
+                  ? ` in ${target.trim()}`
+                  : mode === "gsoc"
+                  ? ` across GSoC ${formatLabel(language)} orgs`
+                  : mode === "popular"
+                  ? ` across 1k+ star ${formatLabel(language)} repos`
+                  : ` in ${formatLabel(language)}`}
               </span>
-              <span>Sorted by Contribly Score</span>
+              <span>Sorted by Level-Calibrated Contribly Score</span>
             </div>
 
             <div className="issues-list">
@@ -295,6 +561,28 @@ function Issues({
                 <IssueCard issue={issue} key={issue.id} />
               ))}
             </div>
+
+            {hasMore && (
+              <div className="load-more-wrap">
+                <button
+                  type="button"
+                  className="btn-secondary load-more-btn"
+                  disabled={loadingMore}
+                  onClick={() =>
+                    fetchIssues({ targetPage: page + 1, append: true })
+                  }
+                >
+                  {loadingMore ? (
+                    <>
+                      <span className="inline-spinner" />
+                      Loading next batch...
+                    </>
+                  ) : (
+                    "Load More Issues (Next Repos / Page)"
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -304,10 +592,10 @@ function Issues({
             <div className="empty-panel-icon">
               <SearchIcon size={20} />
             </div>
-            <h3>No issues match this filter</h3>
+            <h3>No issues match these filters</h3>
             <p>
-              Try switching the difficulty filter back to All, or choose
-              another language or GitHub label.
+              Try switching Label to <strong>Any open issue</strong>, turning
+              off the Unassigned filter, or selecting another track above.
             </p>
           </div>
         )}
@@ -318,11 +606,11 @@ function Issues({
             <div className="empty-panel-icon">
               <SparklesIcon size={20} />
             </div>
-            <h3>Ready to discover your next Pull Request?</h3>
+            <h3>Pick your track & discover real issues</h3>
             <p>
-              Choose your preferred language and label above, then click{" "}
-              <strong>Find Matching Issues</strong> to score live GitHub
-              issues.
+              Choose <strong>Beginner</strong>, <strong>Intermediate</strong>,
+              or <strong>Advanced</strong> above — Contribly adapts both the
+              search query and ranking weights to match your engineering level.
             </p>
           </div>
         )}
@@ -371,10 +659,13 @@ function ContributionScoreRing({ score }) {
 ========================================================= */
 
 function IssueCard({ issue }) {
-  const [activeTab, setActiveTab] = useState(null); // null | "intel" | "workspace"
+  const [activeTab, setActiveTab] = useState(null);
   const [understanding, setUnderstanding] = useState(null);
   const [intelLoading, setIntelLoading] = useState(false);
   const [intelError, setIntelError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+
+  const isDrawerOpen = Boolean(activeTab);
 
   const repositoryName = issue.repository?.name || "Unknown repository";
   const repositoryUrl = issue.repository?.url || "";
@@ -385,6 +676,10 @@ function IssueCard({ issue }) {
   const repoHealthScore = Number(issue.repositoryHealth?.score) || 0;
   const skillMatchScore = Number(issue.skillMatch?.score) || 0;
   const difficultyScore = Number(issue.difficulty?.score) || 0;
+  const levelFitScore =
+    issue.difficultyFitScore !== undefined
+      ? Number(issue.difficultyFitScore)
+      : 100 - difficultyScore;
   const contributionScore = Number(issue.contributionScore) || 0;
 
   const difficultyLevel = String(
@@ -395,11 +690,10 @@ function IssueCard({ issue }) {
   const missingSkills = issue.skillMatch?.missingSkills || [];
   const explanation = issue.scoreExplanation;
 
-  // Fetch understanding once when either drawer tab is opened (shared between Intel & Workspace)
   useEffect(() => {
-    if (!activeTab || understanding || intelLoading) return;
+    if (!isDrawerOpen || understanding) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
 
     const loadUnderstanding = async () => {
       setIntelLoading(true);
@@ -411,6 +705,7 @@ function IssueCard({ issue }) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
             body: JSON.stringify({
               title: issue.title,
               description: issue.description || "",
@@ -429,18 +724,15 @@ function IssueCard({ issue }) {
           );
         }
 
-        if (!cancelled) {
-          setUnderstanding(result.data);
-        }
+        setUnderstanding(result.data);
       } catch (err) {
+        if (err.name === "AbortError") return;
         console.error("Issue Understanding Error:", err);
-        if (!cancelled) {
-          setIntelError(
-            err.message || "Could not load repository context for this issue."
-          );
-        }
+        setIntelError(
+          err.message || "Could not load repository context for this issue."
+        );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setIntelLoading(false);
         }
       }
@@ -449,9 +741,10 @@ function IssueCard({ issue }) {
     loadUnderstanding();
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      setIntelLoading(false);
     };
-  }, [activeTab, understanding, intelLoading, issue]);
+  }, [isDrawerOpen, understanding, retryCount, issue]);
 
   const toggleTab = (tabName) => {
     setActiveTab((current) => (current === tabName ? null : tabName));
@@ -477,6 +770,14 @@ function IssueCard({ issue }) {
                 <GitBranchIcon size={13} />
                 {repositoryName}
               </span>
+            )}
+
+            {issue.isGsocOrg && (
+              <span className="gsoc-org-badge">GSoC Org</span>
+            )}
+
+            {issue.isUnassigned && (
+              <span className="open-claim-badge">Unassigned</span>
             )}
 
             {repoStars !== undefined && (
@@ -546,7 +847,7 @@ function IssueCard({ issue }) {
         <MiniMetric label="Skill Match" score={skillMatchScore} />
         <MiniMetric label="Issue Quality" score={qualityScore} />
         <MiniMetric label="Repo Health" score={repoHealthScore} />
-        <MiniMetric label="Approachability" score={100 - difficultyScore} />
+        <MiniMetric label="Level Fit" score={levelFitScore} />
       </div>
 
       {/* WHY THIS ISSUE */}
@@ -680,10 +981,7 @@ function IssueCard({ issue }) {
                 understanding={understanding}
                 loading={intelLoading}
                 error={intelError}
-                onRetry={() => {
-                  setIntelError("");
-                  setUnderstanding(null);
-                }}
+                onRetry={() => setRetryCount((c) => c + 1)}
               />
             ) : (
               <ContributionWorkspacePanel
@@ -716,7 +1014,14 @@ function IssueIntelligencePanel({ understanding, loading, error, onRetry }) {
 
   if (error) {
     return (
-      <div className="error-banner" style={{ marginTop: 0, maxWidth: "100%", justifyContent: "space-between" }}>
+      <div
+        className="error-banner"
+        style={{
+          marginTop: 0,
+          maxWidth: "100%",
+          justifyContent: "space-between",
+        }}
+      >
         <span>{error}</span>
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Retry
@@ -744,7 +1049,6 @@ function IssueIntelligencePanel({ understanding, loading, error, onRetry }) {
       </div>
 
       <div className="intel-grid">
-        {/* LEFT COLUMN */}
         <div>
           <div className="intel-block">
             <span className="card-kicker">PROBLEM BRIEF</span>
@@ -778,7 +1082,6 @@ function IssueIntelligencePanel({ understanding, loading, error, onRetry }) {
           </div>
         </div>
 
-        {/* RIGHT COLUMN */}
         <div>
           <div className="intel-block">
             <span className="card-kicker">CODEBASE MAP</span>
@@ -879,7 +1182,6 @@ function ContributionWorkspacePanel({ issue, setupPlan, loading }) {
     "https://github.com/"
   );
 
-  // Use backend's repo-aware setupPlan when available, with clean fallback
   const steps = useMemo(() => {
     if (Array.isArray(setupPlan?.steps) && setupPlan.steps.length > 0) {
       return setupPlan.steps;
