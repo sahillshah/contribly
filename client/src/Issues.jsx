@@ -22,25 +22,21 @@ const EXPERIENCE_TRACKS = [
   {
     id: "all",
     label: "All Levels",
-    defaultLabel: "all",
     desc: "Balanced mix across all complexities",
   },
   {
     id: "beginner",
     label: "Beginner",
-    defaultLabel: "good first issue",
     desc: "Starter-friendly & well-scoped issues",
   },
   {
     id: "intermediate",
     label: "Intermediate",
-    defaultLabel: "help wanted",
     desc: "Real bugs, features & mid-size PRs",
   },
   {
     id: "advanced",
     label: "Advanced",
-    defaultLabel: "all",
     desc: "Complex bugs, perf, security & core architecture",
   },
 ];
@@ -73,17 +69,6 @@ const LANGUAGE_OPTIONS = [
   { value: "rust", label: "Rust" },
 ];
 
-const LABEL_OPTIONS = [
-  { value: "all", label: "Any open issue" },
-  { value: "good first issue", label: "good first issue" },
-  { value: "help wanted", label: "help wanted" },
-  { value: "bug", label: "bug" },
-  { value: "enhancement", label: "enhancement" },
-  { value: "performance", label: "performance" },
-  { value: "security", label: "security" },
-  { value: "documentation", label: "documentation" },
-];
-
 const QUICK_ORGS = [
   "vercel",
   "facebook",
@@ -93,12 +78,45 @@ const QUICK_ORGS = [
   "kubernetes",
 ];
 
+const LANGUAGE_ALIASES = {
+  js: "javascript",
+  ts: "typescript",
+  py: "python",
+  "c++": "cpp",
+  golang: "go",
+  cs: "c#",
+  csharp: "c#",
+};
+
 const formatLabel = (value) => {
   if (!value) return "";
   return String(value)
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[-_]/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const normalizeLanguageInput = (raw = "") => {
+  const cleaned = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  if (!cleaned) return "";
+  return LANGUAGE_ALIASES[cleaned] || cleaned;
+};
+
+const formatLanguageLabel = (value = "") => {
+  const found = LANGUAGE_OPTIONS.find((opt) => opt.value === value);
+  if (found) return found.label;
+  const upperMap = {
+    "c#": "C#",
+    cpp: "C++",
+    php: "PHP",
+    html: "HTML",
+    css: "CSS",
+    sql: "SQL",
+  };
+  return upperMap[value] || formatLabel(value);
 };
 
 const getScoreColor = (score) => {
@@ -152,7 +170,9 @@ function Issues({
   const [experienceLevel, setExperienceLevel] = useState("all");
   const [autoDetectedLevel, setAutoDetectedLevel] = useState(null);
   const [language, setLanguage] = useState("javascript");
-  const [label, setLabel] = useState("all");
+  const [isAutoLanguage, setIsAutoLanguage] = useState(false);
+  const [showLangPicker, setShowLangPicker] = useState(false);
+  const [customLang, setCustomLang] = useState("");
   const [target, setTarget] = useState("");
   const [claimableOnly, setClaimableOnly] = useState(true);
   const [difficultyFilter, setDifficultyFilter] = useState("all");
@@ -165,27 +185,36 @@ function Issues({
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
 
-  // Sync default language when developer profile loads
-  useEffect(() => {
-    const normalized = String(defaultLanguage || "").toLowerCase();
-    const isSupported = LANGUAGE_OPTIONS.some(
-      (opt) => opt.value === normalized
-    );
-    if (isSupported) {
-      setLanguage(normalized);
-    }
-  }, [defaultLanguage]);
+  const hasProfile =
+    (Array.isArray(skillProficiency) && skillProficiency.length > 0) ||
+    (Array.isArray(skills) && skills.length > 0);
 
-  // Auto-calibrate experience track when a developer profile is analyzed
+  // Auto-sync stack language only after a GitHub profile is analyzed
+  useEffect(() => {
+    if (!hasProfile) {
+      setIsAutoLanguage(false);
+      return;
+    }
+    const normalized = normalizeLanguageInput(defaultLanguage);
+    if (normalized) {
+      setLanguage(normalized);
+      setIsAutoLanguage(true);
+    }
+  }, [defaultLanguage, hasProfile]);
+
+  // Clear profile-required warning once profile loads
+  useEffect(() => {
+    if (hasProfile) {
+      setError("");
+    }
+  }, [hasProfile]);
+
+  // Auto-calibrate experience track when developer profile is analyzed
   useEffect(() => {
     const inferred = inferExperienceLevel(skillProficiency);
     if (inferred) {
       setAutoDetectedLevel(inferred);
       setExperienceLevel(inferred);
-      const track = EXPERIENCE_TRACKS.find((t) => t.id === inferred);
-      if (track) {
-        setLabel(track.defaultLabel);
-      }
     }
   }, [skillProficiency]);
 
@@ -200,9 +229,21 @@ function Issues({
     return skills.slice(0, 15);
   }, [skills, skillProficiency]);
 
+  const activeLangLabel = formatLanguageLabel(language);
+
+  const scrollToProfileAnalyzer = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const requireProfile = () => {
+    setError(
+      "Analyze a GitHub username above first to unlock skill-matched issues."
+    );
+    scrollToProfileAnalyzer();
+  };
+
   const handleSelectTrack = (track) => {
     setExperienceLevel(track.id);
-    setLabel(track.defaultLabel);
     setDifficultyFilter("all");
   };
 
@@ -212,13 +253,22 @@ function Issues({
     overrideTarget,
     overrideMode,
     overrideExp,
-    overrideLabel,
+    overrideLanguage,
+    overrideClaimable,
   } = {}) => {
+    if (!hasProfile) {
+      requireProfile();
+      return;
+    }
+
     const activeTarget =
       overrideTarget !== undefined ? overrideTarget : target;
     const activeMode = overrideMode || mode;
     const activeExp = overrideExp || experienceLevel;
-    const activeLabel = overrideLabel !== undefined ? overrideLabel : label;
+    const activeLang =
+      overrideLanguage !== undefined ? overrideLanguage : language;
+    const activeClaimable =
+      overrideClaimable !== undefined ? overrideClaimable : claimableOnly;
 
     if (append) {
       setLoadingMore(true);
@@ -232,11 +282,11 @@ function Issues({
       const params = new URLSearchParams({
         mode: activeMode,
         experienceLevel: activeExp,
-        language,
-        label: activeLabel,
+        language: activeLang,
+        label: "all",
         target: activeTarget.trim(),
-        unassignedOnly: String(claimableOnly),
-        noLinkedPr: String(claimableOnly),
+        unassignedOnly: String(activeClaimable),
+        noLinkedPr: String(activeClaimable),
         skills: JSON.stringify(matchPayload),
         page: String(targetPage),
         perPage: "15",
@@ -283,10 +333,45 @@ function Issues({
 
   const handleSearch = (e) => {
     if (e) e.preventDefault();
+    if (!hasProfile) return requireProfile();
     fetchIssues({ targetPage: 1, append: false });
   };
 
+  const handleToggleClaimable = () => {
+    const nextValue = !claimableOnly;
+    setClaimableOnly(nextValue);
+    if (hasSearched && hasProfile) {
+      fetchIssues({
+        targetPage: 1,
+        append: false,
+        overrideClaimable: nextValue,
+      });
+    }
+  };
+
+  const handleSelectLanguage = (nextLang) => {
+    setLanguage(nextLang);
+    setIsAutoLanguage(false);
+    setShowLangPicker(false);
+    if (hasSearched && hasProfile) {
+      fetchIssues({
+        targetPage: 1,
+        append: false,
+        overrideLanguage: nextLang,
+      });
+    }
+  };
+
+  const handleCustomLanguageSubmit = (e) => {
+    e.preventDefault();
+    const normalized = normalizeLanguageInput(customLang);
+    if (!normalized) return;
+    setCustomLang("");
+    handleSelectLanguage(normalized);
+  };
+
   const handleQuickOrg = (orgName) => {
+    if (!hasProfile) return requireProfile();
     setTarget(orgName);
     fetchIssues({ targetPage: 1, append: false, overrideTarget: orgName });
   };
@@ -325,7 +410,8 @@ function Issues({
             <span className="card-kicker">DEVELOPER TRACK</span>
             {autoDetectedLevel && (
               <span className="auto-track-badge">
-                Auto-calibrated from your profile: {formatLabel(autoDetectedLevel)}
+                Auto-calibrated from your profile:{" "}
+                {formatLabel(autoDetectedLevel)}
               </span>
             )}
           </div>
@@ -366,48 +452,16 @@ function Issues({
           ))}
         </div>
 
-        {/* FILTER TOOLBAR */}
+        {/* STREAMLINED FILTER TOOLBAR */}
         <form className="filter-toolbar" onSubmit={handleSearch}>
           <div className="filter-controls">
-            <div className="filter-group">
-              <label htmlFor="lang-select">Lang</label>
-              <select
-                id="lang-select"
-                className="filter-select"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-              >
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="filter-group">
-              <label htmlFor="label-select">Label</label>
-              <select
-                id="label-select"
-                className="filter-select"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-              >
-                {LABEL_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <div className="filter-group target-input-group">
               <label htmlFor="target-input">Org/Repo</label>
               <input
                 id="target-input"
                 type="text"
                 className="filter-text-input"
-                placeholder="e.g. vercel or facebook/react"
+                placeholder="Optional: e.g. vercel or facebook/react"
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
               />
@@ -416,11 +470,30 @@ function Issues({
             <button
               type="button"
               className={`claimable-toggle ${claimableOnly ? "active" : ""}`}
-              onClick={() => setClaimableOnly((v) => !v)}
-              title="Only show issues with no assignee and no linked Pull Request"
+              onClick={handleToggleClaimable}
+              disabled={loading}
+              aria-pressed={claimableOnly}
+              title={
+                claimableOnly
+                  ? "Showing only unassigned issues with no linked PR — click to include assigned issues"
+                  : "Showing all open issues including assigned ones — click to restrict to unassigned & no PR"
+              }
             >
               <ShieldCheckIcon size={14} />
               Unassigned & No PR
+            </button>
+
+            <button
+              type="button"
+              className={`claimable-toggle ${showLangPicker ? "active" : ""}`}
+              onClick={() => setShowLangPicker((open) => !open)}
+              disabled={loading}
+              aria-expanded={showLangPicker}
+              title="Override auto-detected stack language"
+            >
+              <FileCodeIcon size={14} />
+              Stack: {activeLangLabel}
+              {isAutoLanguage && hasProfile ? " (Auto)" : ""}
             </button>
           </div>
 
@@ -430,6 +503,11 @@ function Issues({
                 <span className="inline-spinner" />
                 Scanning...
               </>
+            ) : !hasProfile ? (
+              <>
+                <SparklesIcon size={15} />
+                Analyze Profile First
+              </>
             ) : (
               <>
                 <SearchIcon size={15} />
@@ -438,6 +516,70 @@ function Issues({
             )}
           </button>
         </form>
+
+        {/* COLLAPSIBLE STACK OVERRIDE DRAWER */}
+        {showLangPicker && (
+          <div
+            className="active-skills-strip"
+            style={{
+              marginTop: 10,
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+              }}
+            >
+              <span>Override stack:</span>
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`sample-chip ${
+                    language === opt.value ? "active-chip" : ""
+                  }`}
+                  onClick={() => handleSelectLanguage(opt.value)}
+                  disabled={loading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleCustomLanguageSubmit}
+              style={{ display: "flex", alignItems: "center", gap: 8 }}
+            >
+              <input
+                type="text"
+                className="filter-text-input"
+                style={{
+                  width: 205,
+                  height: 32,
+                  padding: "0 10px",
+                  fontSize: 13,
+                }}
+                placeholder="Custom (e.g. kotlin, dart, c#)"
+                value={customLang}
+                onChange={(e) => setCustomLang(e.target.value)}
+                disabled={loading}
+              />
+              <button
+                type="submit"
+                className="sample-chip active-chip"
+                disabled={loading || !customLang.trim()}
+              >
+                Apply
+              </button>
+            </form>
+          </div>
+        )}
 
         {/* QUICK TARGET ORGS & DIFFICULTY FILTER */}
         <div className="subfilter-row">
@@ -530,9 +672,9 @@ function Issues({
             <button
               type="button"
               className="btn-secondary"
-              onClick={handleSearch}
+              onClick={hasProfile ? handleSearch : scrollToProfileAnalyzer}
             >
-              Retry
+              {hasProfile ? "Retry" : "Analyze Profile"}
             </button>
           </div>
         )}
@@ -548,10 +690,11 @@ function Issues({
                 {target.trim()
                   ? ` in ${target.trim()}`
                   : mode === "gsoc"
-                  ? ` across GSoC ${formatLabel(language)} orgs`
+                  ? ` across GSoC ${activeLangLabel} orgs`
                   : mode === "popular"
-                  ? ` across 1k+ star ${formatLabel(language)} repos`
-                  : ` in ${formatLabel(language)}`}
+                  ? ` across 1k+ star ${activeLangLabel} repos`
+                  : ` in ${activeLangLabel}`}
+                {claimableOnly ? " (unassigned only)" : " (incl. assigned)"}
               </span>
               <span>Sorted by Level-Calibrated Contribly Score</span>
             </div>
@@ -594,9 +737,19 @@ function Issues({
             </div>
             <h3>No issues match these filters</h3>
             <p>
-              Try switching Label to <strong>Any open issue</strong>, turning
-              off the Unassigned filter, or selecting another track above.
+              Try turning off the Unassigned filter, overriding your stack
+              language, or selecting another track above.
             </p>
+            {claimableOnly && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ marginTop: 14 }}
+                onClick={handleToggleClaimable}
+              >
+                Include Assigned Issues & Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -606,12 +759,34 @@ function Issues({
             <div className="empty-panel-icon">
               <SparklesIcon size={20} />
             </div>
-            <h3>Pick your track & discover real issues</h3>
-            <p>
-              Choose <strong>Beginner</strong>, <strong>Intermediate</strong>,
-              or <strong>Advanced</strong> above — Contribly adapts both the
-              search query and ranking weights to match your engineering level.
-            </p>
+            {!hasProfile ? (
+              <>
+                <h3>Analyze your GitHub profile to unlock matching</h3>
+                <p>
+                  Enter your GitHub username above so Contribly can audit your
+                  actual stack, calibrate your level, and rank real issues by
+                  Skill Fit instead of generic keyword search.
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ marginTop: 14 }}
+                  onClick={scrollToProfileAnalyzer}
+                >
+                  Go to Profile Analyzer
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>Pick your track & discover real issues</h3>
+                <p>
+                  Choose <strong>Beginner</strong>,{" "}
+                  <strong>Intermediate</strong>, or <strong>Advanced</strong>{" "}
+                  above — Contribly adapts both the search query and ranking
+                  weights to match your engineering level.
+                </p>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -776,8 +951,18 @@ function IssueCard({ issue }) {
               <span className="gsoc-org-badge">GSoC Org</span>
             )}
 
-            {issue.isUnassigned && (
+            {issue.isUnassigned === true && (
               <span className="open-claim-badge">Unassigned</span>
+            )}
+
+            {issue.isUnassigned === false && (
+              <span
+                className="warning-chip"
+                title="This issue already has an assignee on GitHub"
+              >
+                <AlertTriangleIcon size={11} />
+                Assigned
+              </span>
             )}
 
             {repoStars !== undefined && (
