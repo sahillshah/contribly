@@ -4,7 +4,9 @@
 
 Contribly audits a developer's real GitHub activity—original repositories, dependency graphs, and commit history—to build a verified skill profile, then ranks unassigned open-source issues across production repositories and GSoC organizations calibrated to the developer's experience level (Beginner to Advanced).
 
-> **Live Demo:** _Coming soon (Vercel + Render)_
+> **Live Demo:** [https://contribly-puce.vercel.app](https://contribly-puce.vercel.app)  
+> **Backend API:** [https://contribly-ag2s.onrender.com](https://contribly-ag2s.onrender.com)  
+> _Note: The backend runs on Render's Free web service tier, which spins down after 15 minutes of inactivity and takes about one minute to spin back up on the next HTTP request._
 
 ---
 
@@ -59,9 +61,9 @@ Every candidate issue receives a **Contribly Fit Score (0–100)** calculated ac
 
 ```text
 React (Vite) Client  ──▶  Express 5 REST API  ──▶  GitHub REST API v3
-  • Bento Dashboard          • Helmet & Rate Limit     • Throttled Concurrency
-  • SVG Score Rings          • Node-Cache (TTL)        • Secondary Limit Guard
-  • LocalStorage Sync        • MongoDB (Mongoose)      • Parallel Repo Tree Fetch
+- Bento Dashboard          • Helmet & Rate Limit     • Throttled Concurrency
+- SVG Score Rings          • Node-Cache (TTL)        • Secondary Limit Guard
+- LocalStorage Sync        • MongoDB (Mongoose)      • Parallel Repo Tree Fetch
 ```
 
 | Layer | Technologies |
@@ -122,9 +124,9 @@ contribly/
 ## Local Setup
 
 ### Prerequisites
-- **Node.js** v18+
+- **Node.js** `v20.19+` *(required by Mongoose 9; Express 5 requires Node.js 18+)*
 - **MongoDB** (Atlas cluster or local instance)
-- **GitHub Personal Access Token (Classic)** with `public_repo` and `read:user` scopes *(gives 5,000 req/hr instead of 60 req/hr)*
+- **GitHub Personal Access Token** *(GitHub recommends a **fine-grained** token—public repositories receive read-only access with no extra permissions needed; classic tokens also work. Authentication raises the REST API primary rate limit from 60 to 5,000 requests/hour.)*
 
 ### 1. Clone the repository
 
@@ -144,8 +146,8 @@ Create `server/.env` (refer to `server/.env.example`):
 
 ```env
 PORT=5000
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/contribly
-GITHUB_TOKEN=ghp_your_github_personal_access_token
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/contribly?retryWrites=true&w=majority&authSource=admin
+GITHUB_TOKEN=your_github_personal_access_token
 CLIENT_URL=http://localhost:5173
 ```
 
@@ -165,7 +167,7 @@ npm install
 npm run dev
 ```
 
-*(Optional: For production or custom backend URLs, create `client/.env` with `VITE_API_URL=https://your-backend-url`.)*
+*(Optional: For production or custom backend URLs, create `client/.env` with `VITE_API_URL=https://contribly-ag2s.onrender.com` without a trailing slash or `/api`. Locally, the frontend falls back to `http://localhost:5000`.)*
 
 Open **http://localhost:5173** in your browser.
 
@@ -173,8 +175,17 @@ Open **http://localhost:5173** in your browser.
 
 ## Deployment Notes
 
-- **Backend (Render):** Set Root Directory to `server`, Build Command to `npm install`, Start Command to `npm start`, and configure `MONGO_URI`, `GITHUB_TOKEN`, and `CLIENT_URL` (your Vercel URL) in Environment Variables.
-- **Frontend (Vercel):** Set Root Directory to `client`, Framework Preset to `Vite`, and add `VITE_API_URL` pointing to your deployed Render backend URL.
+- **Backend (Render):**
+  - Root Directory: `server`
+  - Build Command: `npm install`
+  - Start Command: `npm start`
+  - Environment Variables: `MONGODB_URI`, `GITHUB_TOKEN`, and `CLIENT_URL` (`https://contribly-puce.vercel.app`, no trailing slash)
+  - After updating variables, choose **Save, rebuild, and deploy** (not **Save only**) so the running service picks up the new values.
+- **Frontend (Vercel):**
+  - Root Directory: `client`
+  - Framework Preset: `Vite`
+  - Environment Variable: `VITE_API_URL` set to `https://contribly-ag2s.onrender.com` (no trailing slash or `/api`), with **Type** set to **`Config`** (not `Secret`, because `VITE_` prefixes expose values to the browser and a saved `Secret` cannot be converted to `Config` in place).
+  - Trigger a **Redeploy** after any environment variable change—updates only apply to new deployments.
 
 ---
 
