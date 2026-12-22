@@ -41,7 +41,7 @@ import {
 import "@fontsource-variable/inter/index.css";
 import { api, normalize, base } from "./data";
 import snapshot from "./snapshot.json";
-import { Row, Detail, Dialog, languages } from "./Core";
+import { Mark, Row, Detail, Dialog, languages } from "./Core";
 import { AccountLogin, Views } from "./Views";
 import "./style.css";
 import "./premium.css";
@@ -107,7 +107,66 @@ function stored(key, value) {
     return value;
   }
 }
+function matchesIssue(x, query) {
+  return [
+    x.repo,
+    x.title,
+    x.lang,
+    x.tag,
+    x.level,
+    "#" + x.num,
+    ...(x.labels || []),
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
+}
+
+// Render only bundled public data until the account and storage key are known.
+function PublicPreview({ query, search, focused }) {
+  const issues = snapshot.filter((issue) => matchesIssue(issue, query));
+  return (
+    <div className={"shell preview" + (stored("studio-dark", false) ? " dark" : "")}>
+      <header>
+        <b>Contribly</b>
+        <label className="search">
+          <Search />
+          <input aria-label="Search issues" placeholder="Search issues..."
+            value={query} onChange={(e) => search(e.target.value)}
+            onFocus={() => { focused.current = true; }}
+            onBlur={() => { focused.current = false; }} />
+        </label>
+      </header>
+      <article>
+        <section className="sky">
+          <Landscape />
+          <h1>Discover issues</h1>
+          <p role="status">Checking your session… Browse public issues while you wait.</p>
+        </section>
+        <div className="listhead">Snapshot · 21 Dec 2026</div>
+        <div className="feed">
+          {issues.map((x) => (
+            <div key={x.id} className="issue">
+              <a className="open" href={x.url} target="_blank" rel="noopener noreferrer">
+                <Mark repo={x.repo} />
+                <div className="words">
+                  <div className="meta">{x.repo} #{x.num}</div>
+                  <strong>{x.title}</strong>
+                </div>
+                <ArrowUpRight aria-hidden="true" />
+              </a>
+            </div>
+          ))}
+          {!issues.length && <p>No matching issues in this snapshot.</p>}
+        </div>
+      </article>
+    </div>
+  );
+}
+
 function Root() {
+  const [initialQuery, search] = useState("");
+  const focused = useRef(false);
   const [auth, login] = useState(null),
     [cap, caps] = useState({}),
     [warning, set] = useState("");
@@ -126,6 +185,8 @@ function Root() {
     <App
       key={auth.user?.id || "guest"}
       auth={auth}
+      initialQuery={initialQuery}
+      focusSearch={focused.current}
       cap={{
         ...cap,
         ai: cap.ai && (cap.provider !== "Groq" || !!auth.user),
@@ -134,10 +195,10 @@ function Root() {
       warning={warning}
     />
   ) : (
-    <p style={{ padding: 30 }}>Opening Contribly…</p>
+    <PublicPreview query={initialQuery} search={search} focused={focused} />
   );
 }
-function App({ auth, cap, warning }) {
+function App({ auth, cap, warning, initialQuery, focusSearch }) {
   const key = "studio3:" + (auth.user?.id || "guest");
   const [db, write] = useState(() => ({ ...empty, ...stored(key, empty) })),
     [page, pageSet] = useState(current),
@@ -148,7 +209,7 @@ function App({ auth, cap, warning }) {
     [selected, select] = useState(null),
     [filter, setFilter] = useState(clean),
     [draft, edit] = useState(clean),
-    [query, search] = useState(""),
+    [query, search] = useState(initialQuery),
     [sort, order] = useState("Curated"),
     [feed, results] = useState(snapshot),
     [busy, wait] = useState(""),
@@ -163,6 +224,7 @@ function App({ auth, cap, warning }) {
   const cloud = useCloud(auth, cap, db, write, empty);
   const searchBox = useRef();
   useEffect(() => {
+    if (focusSearch && current() === "Discover") searchBox.current?.focus();
     const q = new URLSearchParams(location.search);
     const link = q
       .get("issue")
@@ -293,12 +355,14 @@ function App({ auth, cap, warning }) {
           : [...new Map([...feed, ...incoming].map((x) => [x.id, x])).values()],
       );
       next(data.hasMore ? n + 1 : 0);
-      select(null);
-      sourceSet("GitHub · " + (f.target || language));
-      order(person ? "Best fit" : "Quality");
-      setFilter(f);
-      search("");
-      scopeSet("All issues");
+      if (n === 1) {
+        select(null);
+        sourceSet("GitHub · " + (f.target || language));
+        order(person ? "Best fit" : "Quality");
+        setFilter(f);
+        search("");
+        scopeSet("All issues");
+      }
       write((old) => {
         const found = incoming.filter(
           (x) =>
@@ -409,18 +473,7 @@ function App({ auth, cap, warning }) {
         filter.language === "All" ||
         !x.snapshot ||
         x.lang === filter.language) &&
-      [
-        x.repo,
-        x.title,
-        x.lang,
-        x.tag,
-        x.level,
-        "#" + x.num,
-        ...(x.labels || []),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      matchesIssue(x, query),
   );
   const examples = Object.values({
     ...db.saved,

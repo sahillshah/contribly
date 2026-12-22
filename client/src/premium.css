@@ -375,3 +375,29 @@ progress::-webkit-progress-value {
     transition: none !important;
   }
 }
+
+header .search {
+  min-width: 0;
+}
+.preview article {
+  max-width: 840px;
+}
+.preview .open {
+  padding-right: 14px;
+}
+.preview .open > svg {
+  width: 16px;
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+@media (max-width: 380px) {
+  header {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  header .search {
+    padding-inline: 6px;
+    gap: 5px;
+  }
+}
