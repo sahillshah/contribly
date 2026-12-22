@@ -6,10 +6,12 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
+  Columns2,
+  ListCollapse,
   LayoutDashboard,
   FolderGit2,
   GraduationCap,
-  PanelLeft,
+
   GitPullRequest,
   Bookmark,
   BookOpen,
@@ -18,6 +20,7 @@ import {
   Bell,
   Search,
   ChevronRight,
+  ChevronLeft,
   ChevronDown,
   ArrowRight,
   ArrowUpRight,
@@ -128,7 +131,7 @@ function PublicPreview({ query, search, focused }) {
   return (
     <div className={"shell preview" + (stored("studio-dark", false) ? " dark" : "")}>
       <header>
-        <b>Contribly</b>
+        <b className="wordmark"><Stamp />Contribly</b>
         <label className="search">
           <Search />
           <input aria-label="Search issues" placeholder="Search issues..."
@@ -139,8 +142,8 @@ function PublicPreview({ query, search, focused }) {
       </header>
       <article>
         <section className="sky">
-          <Landscape />
-          <h1>Discover issues</h1>
+          <Landscape dark={stored("studio-dark", false)} />
+          <h1>Discover <em>issues</em><span>.</span></h1>
           <p role="status">Checking your session… Browse public issues while you wait.</p>
         </section>
         <div className="listhead">Snapshot · 21 Dec 2026</div>
@@ -164,6 +167,11 @@ function PublicPreview({ query, search, focused }) {
   );
 }
 
+function Stamp() {
+  return <svg className="stamp" viewBox="0 0 38 36" aria-hidden="true">
+    <path fill="currentColor" fillRule="evenodd" d="M1 32 16 4h7L8 32zm11 0L27 4h7l-9 17h-7l-6 11zM23 32l6-11 7 11z"/>
+  </svg>;
+}
 function Root() {
   const [initialQuery, search] = useState("");
   const focused = useRef(false);
@@ -203,7 +211,9 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
   const [db, write] = useState(() => ({ ...empty, ...stored(key, empty) })),
     [page, pageSet] = useState(current),
     [dark, theme] = useState(() => stored("studio-dark", false)),
-    [closed, fold] = useState(false),
+
+    [compact, setCompact] = useState(() => stored("feed-compact", false)),
+    [wide, setWide] = useState(false),
     [mobile, menu] = useState(false),
     [modal, pop] = useState(""),
     [selected, select] = useState(null),
@@ -220,7 +230,11 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     [more, next] = useState(0),
     [target, locate] = useState({ repo: "", path: "" }),
     [stack, stackSet] = useState("TypeScript"),
+    [savedScope, setSavedScope] = useState("All"),
     [scope, scopeSet] = useState("All issues");
+  useEffect(() => {
+    try { localStorage.setItem("feed-compact", JSON.stringify(compact)); } catch {}
+  }, [compact]);
   const cloud = useCloud(auth, cap, db, write, empty);
   const searchBox = useRef();
   useEffect(() => {
@@ -473,6 +487,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         filter.language === "All" ||
         !x.snapshot ||
         x.lang === filter.language) &&
+      (!isSaved || savedScope === "All" ||
+        (savedScope === "Tracked" ? Boolean(db.board[x.id]) : !db.board[x.id])) &&
       matchesIssue(x, query),
   );
   const examples = Object.values({
@@ -494,7 +510,15 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             ? (y.score ?? 0) - (x.score ?? 0)
             : y.quality.score - x.quality.score,
     );
-  const focus = list.find((x) => x.id === selected?.id) || list[0];
+  const position = Math.max(0, list.findIndex((x) => x.id === selected?.id));
+  const focus = list[position];
+  function stepIssue(delta) {
+    const nextIssue = list[position + delta];
+    if (!nextIssue) return;
+    open(nextIssue);
+    document.querySelectorAll(".left .feed .issue")[position + delta]
+      ?.scrollIntoView({ block: "nearest" });
+  }
   const a = {
     ...db,
     cloud,
@@ -535,7 +559,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       className={
         "shell " +
         (dark ? "dark " : "") +
-        (closed ? "fold " : "") +
+
         (mobile ? "mobile" : "")
       }
     >
@@ -548,13 +572,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       )}
       <aside>
         <button className="brand" onClick={() => nav("Home")}>
-          <img
-            src={
-              offline
-                ? document.querySelector("link[rel=icon]").href
-                : "/logo.svg"
-            }
-          />
+          <Stamp />
           Contribly
         </button>
         {groups.map(([heading, ...links]) => (
@@ -563,6 +581,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             {links.map(([title, Icon]) => (
               <button
                 key={title}
+                aria-current={page === title ? "page" : undefined}
                 className={page === title ? "selected" : ""}
                 onClick={() => nav(title)}
               >
@@ -599,17 +618,19 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       </aside>
       <main>
         <header>
-          <button
-            className="icon"
-            aria-label="Toggle navigation"
-            onClick={() => (innerWidth < 901 ? menu(!mobile) : fold(!closed))}
-          >
-            <PanelLeft />
+          <button className="wordmark" onClick={() => nav("Home")}>
+            <Stamp />Contribly
           </button>
-          <div className="crumb">
-            {offline ? "Offline preview" : "Workspace"} <ChevronRight />
-            <b>{page}</b>
-          </div>
+          <nav className="mastnav" aria-label="Main">
+            {["Discover", "Explore", "Tracker", "Saved"].map((name) => (
+              <button key={name} aria-current={page === name ? "page" : undefined}
+                onClick={() => nav(name)}>{name}</button>
+            ))}
+          </nav>
+          <button className="directory" aria-label="Toggle navigation"
+            aria-expanded={mobile} onClick={() => menu(!mobile)}>
+            <Menu /><span>Menu</span>
+          </button>
           <label className="search">
             <Search />
             <input
@@ -648,12 +669,14 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             {db.alerts.length > 0 && <i />}
           </button>
         </header>
-        <article>
+        <article data-view={page}>
           {page === "Discover" ? (
             <section className="sky">
-              <Landscape />
-              <h1>Discover issues</h1>
-              <p>Find open-source work that fits your skills.</p>
+              <Landscape dark={dark} />
+              <h1>Discover <em>issues</em><span aria-hidden="true">.</span></h1>
+              <p>{profile
+                ? "Showing opportunities for @" + profile.analysis.profile.username
+                : "Find open-source work that fits your skills."}</p>
               <div className="actions">
                 <button
                   className="primary"
@@ -666,19 +689,25 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                     : "Analyze profile"}
                 </button>
                 <button className="tour" onClick={() => pop("guide")}>
-                  Quick start <ArrowRight />
+                  How it works <ArrowRight />
                 </button>
               </div>
             </section>
           ) : (
-            <div className="heading">
+            <div className="heading chapter">
               <div>
+                <div className="chapter-index">
+                  {groups.find((group) => group.slice(1).some(([name]) => name === page))?.[0] || (page === "Settings" ? "Account" : "Contribly")}
+                  <span aria-hidden="true"> / </span>{String(paths.indexOf(page) + 1).padStart(2, "0")}
+                </div>
                 <h1>
                   {page === "Discover"
                     ? "Discover issues"
                     : isSaved
                       ? "Saved issues"
-                      : page}
+                      : page === "Home"
+                        ? auth.user ? "Welcome back, @" + auth.user.login : "Your workspace"
+                        : page}
                 </h1>
                 <p>
                   {
@@ -707,6 +736,14 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                   }
                 </p>
               </div>
+              <svg className="contours" viewBox="0 0 340 130" aria-hidden="true">
+                {Array.from({ length: 25 }, (_, i) => (
+                  <path key={i} d="M-60 121 Q60 147 82 92 T167 53 C229 81 220 -30 298 22 S378 72 420 29"
+                    transform={`translate(${i * 2 - 20} ${i * 7 - 83})`} />
+                ))}
+                <path className="trail-line" d="M0 94 Q52 51 118 82 T233 40 L286 17"/>
+                <circle cx="233" cy="40" r="6" />
+              </svg>
               <button
                 className="primary"
                 disabled={!!busy}
@@ -734,8 +771,34 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             </div>
           )}
           {isSaved || page === "Discover" ? (
-            <div className="split">
+            <div className={"split" + (compact ? " dense" : "") + (wide ? " reading" : "")}>
               <div className="left">
+                <div className="feedbar">
+                  {isSaved && (
+                    <div className="segments" role="group" aria-label="Bookmark filters">
+                      {["All", "Tracked", "Untracked"].map((label) => (
+                        <button key={label} aria-pressed={savedScope === label}
+                          onClick={() => setSavedScope(label)}>{label}</button>
+                      ))}
+                    </div>
+                  )}
+                  {!isSaved && <strong>Issue feed</strong>}
+                  {!isSaved && (
+                    <div className="segments" role="group" aria-label="Quick filters">
+                      {["All issues", "Easy", "Unassigned"].map((label) => (
+                        <button key={label} aria-pressed={scope === label}
+                          onClick={() => {
+                            if (label === "Easy") setFilter((old) => ({ ...old, level: "All" }));
+                            scopeSet(label);
+                          }}>{label}</button>
+                      ))}
+                    </div>
+                  )}
+                  <button className="icon" aria-label="Compact list" title="Compact list"
+                    aria-pressed={compact} onClick={() => setCompact(!compact)}><ListCollapse /></button>
+                  <button className="icon widen" aria-label="Wide detail panel" title="Wide detail panel"
+                    aria-pressed={wide} onClick={() => setWide(!wide)}><Columns2 /></button>
+                </div>
                 <div className="controls">
                   {!isSaved && (
                     <button
@@ -785,7 +848,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                   )}
                 </div>
                 <div className="listhead">
-                  <b>{list.length} issues</b>
+                  <b aria-live="polite">{list.length} {list.length === 1 ? "issue" : "issues"}</b>
                   <span>{isSaved ? "Bookmarks" : source}</span>
                 </div>
                 {profile && cap.ai && list.length > 0 && (
@@ -810,8 +873,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 )}
                 {busy && <div className="skeleton" />}
                 <div className="feed">
-                  {list.map((x) => (
-                    <Row key={x.id} x={x} a={a} />
+                  {list.map((x, index) => (
+                    <Row key={x.id} x={x} a={a} index={index} />
                   ))}
                   {!list.length && (
                     <div className="empty">
@@ -821,10 +884,14 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                       </h3>
                       <p>
                         {isSaved
-                          ? "Save issues with the bookmark icon."
+                          ? pool.length ? "Try another filter or clear your search." : "Save issues with the bookmark icon."
                           : "Try a different keyword or filter."}
                       </p>
-                      <button
+                      {isSaved && pool.length > 0 ? (
+                        <button className="btn" onClick={() => { search(""); setSavedScope("All"); }}>
+                          Show all bookmarks
+                        </button>
+                      ) : <button
                         className="btn"
                         onClick={() => {
                           nav("Discover");
@@ -837,7 +904,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                         }}
                       >
                         Browse snapshot
-                      </button>
+                      </button>}
                     </div>
                   )}
                 </div>
@@ -852,6 +919,16 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 )}
               </div>
               <div className="desktop">
+                {focus && <div className="reader-title">
+                  <b>Issue details</b>
+                  <span>{position + 1} / {list.length}</span>
+                  <button className="icon" aria-label="Previous issue" disabled={!position}
+                    onClick={() => stepIssue(-1)}><ChevronLeft /></button>
+                  <button className="icon" aria-label="Next issue" disabled={position + 1 >= list.length}
+                    onClick={() => stepIssue(1)}><ChevronRight /></button>
+                  <button className="icon" aria-label={db.saved[focus.id] ? "Remove bookmark" : "Bookmark selected issue"}
+                    onClick={() => save(focus)}><Bookmark fill={db.saved[focus.id] ? "currentColor" : "none"} /></button>
+                </div>}
                 {focus && <Detail key={focus.id} x={focus} a={a} />}
               </div>
             </div>
@@ -862,6 +939,15 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           )}
         </article>
       </main>
+      <nav className="dock" aria-label="Mobile workspace">
+        {groups.flatMap((g) => g.slice(1))
+          .filter(([title]) => ["Home", "Discover", "Tracker", "Saved"].includes(title))
+          .map(([title, Icon]) => (
+            <button key={title} aria-current={page === title ? "page" : undefined}
+              onClick={() => nav(title)}><Icon />{title}</button>
+          ))}
+        <button onClick={() => menu(true)} aria-expanded={mobile}><Menu />More</button>
+      </nav>
       {modal && (
         <Dialog close={() => pop("")}>
           {modal === "command" ? (
@@ -968,6 +1054,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 className="btn"
                 type="button"
                 onClick={() => {
+                  scopeSet("All issues");
                   setFilter({
                     ...filter,
                     level: draft.level,

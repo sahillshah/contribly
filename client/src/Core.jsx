@@ -114,11 +114,12 @@ export function Level({ x }) {
     </span>
   );
 }
-export function Row({ x, a }) {
+export function Row({ x, a, index }) {
   const active = a.focus?.id === x.id;
   return (
     <div className={"issue " + (active ? "sel" : "")}>
       <button className="open" onClick={() => a.open(x)}>
+        {index !== undefined && <span aria-hidden="true" className="serial">{String(index+1).padStart(2,"0")}</span>}
         <Mark repo={x.repo} />
         <div className="words">
           <div className="meta">
@@ -150,6 +151,7 @@ export function Row({ x, a }) {
               <MessageSquare />
               {x.comments}
             </span>
+            {a.board[x.id] && <span className="tracked"><GitPullRequest />{a.board[x.id].stage}</span>}
             {a.profile && !x.snapshot && !x.guest && (
               <span>{x.score}/100 fit</span>
             )}
@@ -157,6 +159,7 @@ export function Row({ x, a }) {
         </div>
       </button>
       <button
+        aria-pressed={!!a.saved[x.id]}
         aria-label={a.saved[x.id] ? "Unsave issue" : "Save issue"}
         className={"bookmark icon " + (a.saved[x.id] ? "lit" : "")}
         onClick={() => a.save(x)}
@@ -258,6 +261,7 @@ export function Detail({ x, a }) {
         <div className="tabs">
           {["Overview", "Insights", "Files", "Plan", "Assistant"].map((t) => (
             <button
+              aria-pressed={tab === t}
               className={tab === t ? "active" : ""}
               key={t}
               onClick={() => {
@@ -298,9 +302,15 @@ export function Detail({ x, a }) {
             <CheckIssue item={x} />
             <h4>About this issue</h4>
             <p className="description">
-              {x.description?.slice(0, 1400) ||
-                "Read the full issue on GitHub."}
+              {x.description?.slice(0, 1400) || "Read the full issue on GitHub."}
             </p>
+            {x.description?.length > 1400 && (
+              <details className="read-more">
+                <summary>Read remaining description</summary>
+                <p className="description">{x.description.slice(1400)}</p>
+                <a href={x.url} target="_blank" rel="noopener noreferrer">Full issue on GitHub ↗</a>
+              </details>
+            )}
             <h4>Stack signals</h4>
             <div className="tags">
               {skills.map((s) => (

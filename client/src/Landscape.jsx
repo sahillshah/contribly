@@ -1,175 +1,104 @@
 import React, { useEffect, useRef } from "react";
-// Procedural screenprint. Mountains, watchtower and bird silhouettes are drawn at device resolution.
-export default function Landscape() {
+
+// A seeded two-ink mountain print. One drawing per palette, without an animation loop.
+export default function Landscape({ dark = false }) {
   const ref = useRef();
   useEffect(() => {
     const c = ref.current.getContext("2d");
-    let seed = 192;
-    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const fill = (col, x, y, w, h) => {
-      c.fillStyle = col;
-      c.fillRect(x, y, w, h);
-    };
-    const shape = (pts, col) => {
+    if (!c) return;
+    c.setTransform(2, 0, 0, 2, 0, 0);
+    c.clearRect(0, 0, 900, 260);
+    let seed = 27139;
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const ink = dark ? "#e0ddcb" : "#202621";
+    const paper = dark ? "#191c1a" : "#f8f7f1";
+    const red = "#f3552e";
+    function path(points, color, width) {
       c.beginPath();
-      pts.forEach(([x, y]) => c.lineTo(x, y));
-      c.closePath();
-      c.fillStyle = col;
-      c.fill();
-    };
-    const line = (a, b, col, w = 1) => {
-      c.beginPath();
-      c.moveTo(...a);
-      c.lineTo(...b);
-      c.strokeStyle = col;
-      c.lineWidth = w;
-      c.stroke();
-    };
-    const grad = c.createLinearGradient(0, 0, 0, 235);
-    grad.addColorStop(0, "#393685");
-    grad.addColorStop(0.75, "#f58e98");
-    grad.addColorStop(1, "#ffd485");
-    fill(grad, 0, 0, 800, 300);
-    c.fillStyle = "#fff1bb";
+      for (const [x, y] of points) c.lineTo(x, y);
+      if (width) {
+        c.lineWidth = width;
+        c.strokeStyle = color;
+        c.stroke();
+      } else {
+        c.fillStyle = color;
+        c.fill();
+      }
+    }
+    function rough([x,y], [u,v], amp) {
+      if (Math.abs(u-x) < 1.6) return [[x,y]];
+      const mid = [(x+u)/2, (y+v)/2 + amp * (rand()-.5)];
+      return [...rough([x,y],mid,amp*.64), ...rough(mid,[u,v],amp*.64)];
+    }
+    c.fillStyle = red;
     c.beginPath();
-    c.ellipse(
-      560,
-      108,
-      (54 * 800 * c.canvas.clientHeight) / (300 * c.canvas.clientWidth),
-      54,
-      0,
-      0,
-      Math.PI * 2,
-    );
+    c.arc(621,116,85,0,Math.PI*2);
     c.fill();
-    for (let i = 0; i < 34; i++) {
-      const x = r() * 800,
-        y = 20 + r() * 119;
-      fill("#ffd5c432", x, y, 25 + r() * 135, 1 + r() * 3);
+    for (let i=0;i<3500;i++) {
+      const x=rand()*170-85, y=rand()*170-85;
+      if (x*x+y*y<7200) {
+        c.fillStyle = "rgba(255,236,187,.43)";
+        c.fillRect(621+x,116+y,rand()*1.8,.5);
+      }
     }
-    for (let i = 0; i < 170; i++) {
-      const x = r() * 790,
-        y = r() * 110;
-      fill("#ffffffa8", x, y, 1.6, 1.6);
+    for (let i=0;i<54;i++) {
+      const x=rand()*860, y=70+rand()*130;
+      path([[x,y],[x+rand()*150,y]], paper, rand()*1.7);
     }
-    for (let i = 0; i < 4; i++) {
-      const x = 340 + i * 112,
-        y = 16 + r() * 52;
-      line([x, y], [x - 50, y + 24], "#ffffff88", 1.4);
-    }
-    function pine(x, y, h, color) {
-      fill(color, x - h * 0.016, y - h, h * 0.032, h);
-      for (let j = 0; j < 13; j++) {
-        const d = (j + 1) / 15;
-        for (let dir of [-1, 1]) {
-          let a = x + h * dir * (0.04 + 0.15 * d) * (0.6 + 0.5 * r()),
-            b = y - h + h * d;
-          shape(
-            [
-              [x, b - h * 0.13],
-              [a, b + h * 0.06],
-              [x + (a - x) * 0.52, b + h * 0.035],
-              [x, b + h * 0.12],
-            ],
-            color,
-          );
+    // Draw parallel broken lines down each face, leaving the lit slopes exposed.
+    function range(peaks, weight, opacity) {
+      const ridge = peaks.slice(1).flatMap((pt,i) =>
+        rough(peaks[i],pt,Math.min(26, (pt[0]-peaks[i][0])*.3)));
+      c.globalAlpha=1;
+      path([...ridge,[910,270],[0,270]],paper);
+      c.save();
+      c.clip();
+      c.globalAlpha=opacity;
+      path(ridge,ink,1.1);
+      let k=0;
+      for (let i=0;i<ridge.length;i++) {
+        const [x,y]=ridge[i];
+        while (k+2<peaks.length && peaks[k+1][0]<x) k++;
+        const shade=peaks[k][1]<peaks[k+1][1];
+        const local=ridge[Math.min(i+4,ridge.length-1)][1]-ridge[Math.max(i-4,0)][1];
+        const strength = weight*(shade ? .96 : .22) + local*.052 + rand()*.23;
+        const drift = shade ? .46 : -.83;
+        for (let j=0;j<2;j++) {
+          let xx=x+rand()*1.5, yy=y+rand()*3;
+          const len=rand()*135+20;
+          for(let t=0;t<len && yy<260;t+=5) {
+            const dx=drift*4+Math.sin(yy*.16)*1.6+(rand()-.5)*3;
+            if (rand()<strength)
+              path([[xx,yy],[xx+dx,yy+5]],ink,.3+rand()*.95);
+            xx+=dx;
+            yy+=5;
+          }
         }
       }
+      c.restore();
     }
-    const front = "#151838";
-    for (const [k, col] of [
-      "#e386a4",
-      "#b1679d",
-      "#744a97",
-      "#4d3f87",
-      "#302e68",
-      front,
-    ].entries()) {
-      for (let x = 0; x < 800; x++) {
-        const h =
-          130 +
-          k * 32 +
-          Math.sin(x / 73 + k * 2) * 20 +
-          Math.sin(x / 39 + k) * 8 +
-          Math.cos(x / 15) * 4 +
-          Math.sin(x / 8) * 2 +
-          r() * 4 -
-          Math.abs(400 - x) * 0.11;
-        const y =
-          k === 5
-            ? 286 -
-              87 * Math.exp(-Math.pow((x - 670) / 128, 2)) -
-              Math.max(0, x - 620) * 0.35 +
-              Math.cos(x / 26) * 4
-            : h;
-        fill(col, x, y, 1.3, 320);
-        if (k >= 2 && r() < 0.43)
-          pine(x, y + 4, r() * (2 + k * k * 0.78) + 3, col);
+    range([[0,232],[202,169],[240,180],[357,102],[408,137],[480,100],[585,161],[704,115],[739,128],[849,82],[920,129]],.55,.48);
+    range([[0,265],[172,216],[271,187],[356,149],[383,158],[497,59],[534,83],[568,119],[602,132],[659,181],[743,151],[808,187],[918,123]],1,1);
+    range([[0,263],[165,249],[266,217],[358,194],[397,174],[427,187],[474,145],[575,209],[610,184],[645,194],[754,105],[800,152],[840,139],[911,169]],.85,.95);
+    c.globalAlpha=1;
+    for (const [x,y,h] of [[310,87,7],[350,60,10],[378,67,6],[414,44,5],[330,96,4]]) {
+      path([[x-h,y-2],[x-3,y-2],[x,y],[x+2,y-3],[x+h,y-5],[x+2,y-1],[x,y+2],[x-4,y-1]], ink);
+    }
+    for (const [x,y,w] of [[205,262,.065],[660,257,.16],[688,277,.43]]) {
+      const ridge=[];
+      for (let u=x;u<906;u+=2) {
+        const v=y-(u-x)*w+Math.sin(u*.03)*6+rand()*4;
+        ridge.push([u,v]);
+        const h=rand()**2*(w>.3?53:23)+4;
+        for (let j=0;j<6;j++) {
+          const b=h*(.04+j*.018), top=v-h+j*h*.13;
+          path([[u,top],[u-b,top+h*.35],[u+b,top+h*.32]],ink);
+        }
       }
+      path([...ridge,[910,270],[x,270]],ink);
     }
-    for (let x of [
-      0, 20, 46, 61, 103, 274, 300, 335, 642, 686, 713, 748, 766, 789,
-    ])
-      pine(x, x < 245 ? 240 : 295, 34 + r() * 100, front);
-    c.save();
-    c.translate(495, 0);
-    for (let x of [147, 201])
-      line([x, 121], [x + (x < 170 ? -14 : 14), 220], front, 6);
-    for (let i = 0; i < 3; i++) {
-      const l = 147 - i * 4,
-        b = 123 + i * 29,
-        w = 54 + i * 8;
-      line([l, b], [l + w + 4, b + 29], front, 3);
-      line([l + w, b], [l - 4, b + 29], front, 3);
-      line([l, b], [l + w, b], front, 4);
-    }
-    fill(front, 126, 117, 96, 7);
-    fill(front, 142, 86, 64, 31);
-    for (let i = 0; i < 5; i++) fill("#ffd38b", 147 + 11 * i, 90, 8, 14);
-    shape(
-      [
-        [132, 86],
-        [174, 70],
-        [217, 86],
-      ],
-      front,
-    );
-    line([190, 79], [190, 36], front, 2);
-    line([130, 107], [218, 107], front, 2);
-    for (let x = 130; x <= 218; x += 11) line([x, 107], [x, 117], front, 2);
-    c.restore();
-    for (let [x, y, w] of [
-      [384, 69, 11],
-      [433, 88, 7],
-      [370, 100, 6],
-      [406, 55, 5],
-      [472, 66, 4],
-    ]) {
-      shape(
-        [
-          [x - w, y - 4],
-          [x - 3, y - 3],
-          [x, y],
-          [x + 3, y - 4],
-          [x + w, y - 6],
-          [x, y + 3],
-        ],
-        front,
-      );
-    }
-    const pixels = c.getImageData(0, 0, 800, 300);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      let v = (r() - 0.5) * 23;
-      for (let j = 0; j < 3; j++) pixels.data[i + j] += v;
-    }
-    c.putImageData(pixels, 0, 0);
-  }, []);
-  return (
-    <canvas
-      ref={ref}
-      width="800"
-      height="300"
-      aria-label="A lookout tower among pine trees at dusk"
-    />
-  );
+    path([[497,61],[497,29]],ink,1.55);
+    path([[498,29],[519,34],[498,39]],red);
+  }, [dark]);
+  return <canvas ref={ref} width="1800" height="520" aria-hidden="true" />;
 }

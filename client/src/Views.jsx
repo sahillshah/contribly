@@ -48,6 +48,11 @@ function Explore({ a }) {
       ignore = true;
     };
   }, [repo, path]);
+  const repos = new Map();
+  for (const issue of [...Object.values(a.saved), ...a.feed]) {
+    if (!repos.has(issue.repo)) repos.set(issue.repo, new Map());
+    repos.get(issue.repo).set(issue.id, issue);
+  }
   function submit(e) {
     e.preventDefault();
     const r = text
@@ -76,21 +81,22 @@ function Explore({ a }) {
           Explore <ArrowRight />
         </button>
       </form>
-      <div className="actions wrap">
-        {[...new Set(a.feed.map((x) => x.repo))].slice(0, 5).map((r) => (
-          <button
-            key={r}
-            className="btn"
-            onClick={() => {
-              input(r);
-              a.explore(r);
-            }}
-          >
-            <Mark repo={r} />
-            {r.split("/")[1]}
-          </button>
-        ))}
-      </div>
+      {!repo && repos.size > 0 && (
+        <section className="repo-index">
+          <h3>From your bookmarks and feed</h3>
+          {[...repos].map(([name, issues]) => (
+            <button key={name} onClick={() => { input(name); a.explore(name); }}>
+              <Mark repo={name} />
+              <span>{name}</span>
+              <small>{issues.size} {issues.size === 1 ? "issue" : "issues"}</small>
+              <ArrowRight />
+            </button>
+          ))}
+        </section>
+      )}
+      {repo && <button className="btn" onClick={() => {
+        input(""); err(""); wait(false); a.locate({ repo: "", path: "" });
+      }}>All repositories</button>}
       {repo && (
         <div className="panel">
           <div className="actions wrap">
@@ -171,19 +177,63 @@ function Explore({ a }) {
 }
 function Board({ a, rows }) {
   const [drag, set] = useState(null);
+  const [layout, setLayout] = useState(() => {
+    try {
+      return localStorage.getItem("tracker-view") || (window.innerWidth < 760 ? "List" : "Board");
+    } catch { return "List"; }
+  });
+  const [query, setQuery] = useState("");
+  const visible = rows.filter(({ issue, notes, stage }) =>
+    [issue.repo, issue.title, "#" + issue.num, notes, stage].join(" ")
+      .toLowerCase().includes(query.trim().toLowerCase()));
+  function stagePicker(x, stage) {
+    return (
+      <select aria-label={"Stage for " + x.repo + " #" + x.num} value={stage}
+        onChange={(e) => move(x.id, e.target.value)}>
+        {stages.map((name) => <option key={name}>{name}</option>)}
+      </select>
+    );
+  }
   function move(id, stage) {
     if (a.board[id])
       a.update((old) => ({ ...old, [id]: { ...old[id], stage } }));
   }
   return (
     <>
-      <p>
-        Drag a card or use its stage menu. Open the issue’s Plan tab for notes
-        and pull request sync.
-      </p>
+      <div className="tracker-tools">
+        <div className="segments" role="group" aria-label="Tracker view">
+          {["Board", "List"].map((name) => (
+            <button key={name} aria-pressed={layout === name} onClick={() => {
+              setLayout(name);
+              try { localStorage.setItem("tracker-view", name); } catch {}
+            }}>{name}</button>
+          ))}
+        </div>
+        <span aria-live="polite">{visible.length} of {rows.length}</span>
+        <input type="search" placeholder="Search tasks and notes" aria-label="Search tracker"
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {!rows.length ? <Start a={a} /> : !visible.length ? (
+        <button className="btn" onClick={() => setQuery("")}>No matches · Clear search</button>
+      ) : layout === "List" ? (
+        <div className="task-list">
+          {visible.map(({ issue: x, stage, notes, steps }) => (
+            <div className="task-entry" key={x.id}>
+              <button onClick={() => a.open(x)}>
+                <Mark repo={x.repo} />
+                <span><small>{x.repo} #{x.num}</small><strong>{x.title}</strong>
+                  {notes && <small>{notes.slice(0, 90)}</small>}
+                </span>
+              </button>
+              <span>{Object.values(steps || {}).filter(Boolean).length}/5 steps</span>
+              {stagePicker(x, stage)}
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="board">
         {stages.map((s) => {
-          const entries = rows.filter((r) => r.stage === s);
+          const entries = visible.filter((r) => r.stage === s);
           return (
             <section
               key={s}
@@ -212,15 +262,7 @@ function Board({ a, rows }) {
                   </button>
                   <strong>{x.title}</strong>
                   <p>{notes?.slice(0, 80)}</p>
-                  <select
-                    aria-label="Change stage"
-                    value={s}
-                    onChange={(e) => move(x.id, e.target.value)}
-                  >
-                    {stages.map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </select>
+                  {stagePicker(x, s)}
                 </div>
               ))}
               {!entries.length && <div className="slot">Drop here</div>}
@@ -228,7 +270,7 @@ function Board({ a, rows }) {
           );
         })}
       </div>
-      {!rows.length && <Start a={a} />}
+      )}
     </>
   );
 }
@@ -639,6 +681,8 @@ export function Views({ a, page }) {
   });
   const rows = Object.values(a.board),
     active = rows.filter((x) => !["Merged", "Closed"].includes(x.stage));
+  const resume = active.find((item) => item.stage === "Working") || active[0];
+  const candidate = resume?.issue || Object.values(a.saved).find((x) => !a.board[x.id]);
   if (page === "Explore") return <Explore a={a} />;
   if (page === "GSoC")
     return (
@@ -667,7 +711,19 @@ export function Views({ a, page }) {
   return (
     <>
       {page === "Home" && (
-        <details className="panel">
+        <section className="next-task">
+          <div>
+            <div className="eyeline">{resume ? resume.stage : candidate ? "From your saved issues" : "First contribution"}</div>
+            <h2>{candidate?.title || "Find an issue you can take on"}</h2>
+            <p>{candidate ? candidate.repo + " #" + candidate.num : "Bookmark a task, track your work and follow your pull request here."}</p>
+          </div>
+          <button className="primary" onClick={() => candidate ? a.open(candidate) : a.nav("Discover")}>
+            {candidate ? "Open issue" : "Explore issues"} <ArrowRight />
+          </button>
+        </section>
+      )}
+      {page === "Home" && (
+        <details className="panel home-options">
           <summary>Customize home</summary>
           {Object.keys(prefs).map((k) => (
             <label key={k} className="check">
@@ -697,12 +753,12 @@ export function Views({ a, page }) {
         />
       )}
       <div className="metric">
-        <h3>Active contributions</h3>
+        <h3>{active.length || page !== "Home" ? "Active contributions" : "No active contributions yet"}</h3>
         <button className="btn" onClick={() => a.nav("Tracker")}>
           Tracker <ArrowRight />
         </button>
       </div>
-      {!active.length && <Start a={a} />}
+      {!active.length && page !== "Home" && <Start a={a} />}
       {active.map((r) => (
         <div className="panel" key={r.issue.id}>
           <Row x={r.issue} a={a} />
