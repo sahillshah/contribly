@@ -7,20 +7,15 @@ const uid = () => randomBytes(32).toString("base64url");
 const {
   GITHUB_CLIENT_ID: id,
   GITHUB_CLIENT_SECRET: secret,
-  APP_ORIGIN: origin,
 } = process.env;
-const enabled = Boolean(
-  id &&
-  secret &&
-  origin &&
-  /^(https:\/\/[\w.-]+|http:\/\/localhost)(:\d+)?$/.test(origin),
-);
+const { origin, production } = require("../config/origins").origins(process.env);
+const enabled = Boolean(id && secret && origin);
 const jobs = require("../services/automation");
 const callback = origin + "/api/auth/callback";
 const cookie = {
   httpOnly: true,
   sameSite: "lax",
-  secure: origin?.startsWith("https://") || false,
+  secure: production || origin?.startsWith("https://") || false,
   path: "/api/auth",
 };
 const get = (req, name) =>
@@ -36,28 +31,43 @@ router.get("/me", (req, res) => {
   const user = sessions.get("s:" + get(req, "cbSession"));
   res.json({ success: true, data: { enabled, user: user || null } });
 });
-router.get("/login", (req, res) => {
+function authError(res, status) {
+  return res.status(status).sendFile(
+    require("node:path").join(__dirname, "../../client/public/auth-error.html"),
+  );
+}
+
+router.get("/login", (req, res) => authorize(res));
+router.post("/email", authenticated, async (req, res) => {
+  if (!jobs.mailEnabled || req.body?.consent !== "email" ||
+      !(await jobs.prefs.exists({ _id: req.account })))
+    return authError(res, 400);
+  return authorize(res, { account: req.account, sid: get(req, "cbSession") });
+});
+
+function authorize(res, email) {
   if (!enabled)
-    return res.status(503).send("GitHub sign-in is not configured.");
+    return authError(res, 503);
   const state = uid(),
     verifier = uid(),
     nonce = uid();
-  sessions.set("o:" + nonce, { state, verifier }, 600);
+  sessions.set("o:" + nonce, { state, verifier, email }, 600);
   res.cookie("cbState", nonce, { ...cookie, maxAge: 600000 });
-  res.redirect(
+  const destination =
     "https://github.com/login/oauth/authorize?" +
       new URLSearchParams({
         client_id: id,
         redirect_uri: callback,
         state,
-        scope: jobs.mailEnabled ? "user:email" : "",
+        scope: email ? "user:email" : "",
         code_challenge: createHash("sha256")
           .update(verifier)
           .digest("base64url"),
         code_challenge_method: "S256",
-      }),
-  );
-});
+      });
+  if (email) return res.json({ success: true, data: { destination } });
+  res.redirect(destination);
+}
 router.get("/callback", async (req, res) => {
   const key = "o:" + get(req, "cbState"),
     flow = sessions.get(key);
@@ -67,11 +77,10 @@ router.get("/callback", async (req, res) => {
     !enabled ||
     !flow ||
     flow.state !== req.query.state ||
-    typeof req.query.code !== "string"
+    typeof req.query.code !== "string" || !req.query.code ||
+    (flow.email && flow.email.sid !== get(req, "cbSession"))
   )
-    return res
-      .status(400)
-      .send("Sign-in cancelled or expired. Return to Contribly and retry.");
+    return authError(res, 400);
   try {
     const { data } = await axios.post(
       "https://github.com/login/oauth/access_token",
@@ -94,33 +103,37 @@ router.get("/callback", async (req, res) => {
       adapter: "fetch",
       timeout: 20000,
     });
-    const sid = uid();
-    if (jobs.mailEnabled) {
-      const emails = await axios
-        .get("https://api.github.com/user/emails", {
-          headers: { Authorization: "Bearer " + data.access_token },
-          adapter: "fetch",
-          timeout: 10000,
-        })
-        .catch(() => null);
-      const primary = emails?.data?.find?.((e) => e.primary && e.verified);
-      if (primary) sessions.set("email:" + sid, primary.email);
+    if (!Number.isSafeInteger(user.id) || !user.login) throw Error();
+    if (flow.email) {
+      const { account, sid } = flow.email;
+      if (String(user.id) !== account || sessions.get("s:" + sid)?.id !== user.id)
+        return authError(res, 403);
+      const { data: emails } = await axios.get("https://api.github.com/user/emails", {
+        headers: { Authorization: "Bearer " + data.access_token },
+        adapter: "fetch",
+        timeout: 10000,
+      });
+      const primary = emails.find(e => e.primary && e.verified);
+      if (!primary?.email || sessions.get("s:" + sid)?.id !== user.id)
+        return authError(res, 400);
+      const saved = await jobs.prefs.updateOne(
+        { _id: account }, { $set: { email: primary.email, weekly: false } },
+      );
+      if (!saved.matchedCount) return authError(res, 409);
+      return res.redirect(origin + "/#Notifications");
     }
-    sessions.del("email:" + get(req, "cbSession"));
+    const sid = uid();
     sessions.del("s:" + get(req, "cbSession"));
     sessions.set("s:" + sid, { login: user.login, id: user.id });
     res
       .cookie("cbSession", sid, { ...cookie, maxAge: 28800000 })
       .redirect(origin + "/");
   } catch {
-    return res
-      .status(502)
-      .send("Could not finish GitHub sign-in. Please retry.");
+    return authError(res, 502);
   }
 });
 router.post("/logout", (req, res) => {
   if (!enabled || req.headers.origin !== origin) return res.sendStatus(403);
-  sessions.del("email:" + get(req, "cbSession"));
   sessions.del("s:" + get(req, "cbSession"));
   res.clearCookie("cbSession", cookie);
   res.json({ success: true, data: {} });
@@ -196,7 +209,6 @@ router.delete("/workspace", authenticated, async (req, res) => {
   await require("./team").clear(req.account);
   await jobs.prefs.deleteOne({ _id: req.account });
   await library.deleteOne({ _id: req.account });
-  sessions.del("email:" + get(req, "cbSession"));
   sessions.del("s:" + get(req, "cbSession"));
   res.clearCookie("cbSession", cookie);
   res.json({ success: true, data: {} });
@@ -204,7 +216,6 @@ router.delete("/workspace", authenticated, async (req, res) => {
 
 require("./team").install(router, authenticated);
 jobs.start(library);
-const address = (req) => sessions.get("email:" + get(req, "cbSession"));
 router.get("/alerts", authenticated, async (req, res) => {
   const sub = await jobs.prefs.findById(req.account).lean();
   res.json({
@@ -212,7 +223,7 @@ router.get("/alerts", authenticated, async (req, res) => {
     data: {
       enabled: !!sub,
       email: !!sub?.email,
-      available: !!address(req),
+      available: jobs.mailEnabled,
       weekly: !!sub?.weekly,
       discord: !!sub?.discord,
       canDiscord:
@@ -226,7 +237,7 @@ router.get("/alerts", authenticated, async (req, res) => {
 router.post("/alerts", authenticated, async (req, res) => {
   const filter = { _id: req.account };
   if (req.body.enabled === true) {
-    if (req.body.email && !address(req))
+    if (req.body.email && !(await jobs.prefs.exists({ ...filter, email: { $gt: "" } })))
       return res
         .status(400)
         .json({ message: "Verified primary email unavailable" });
@@ -234,7 +245,7 @@ router.post("/alerts", authenticated, async (req, res) => {
       filter,
       {
         $set: {
-          email: req.body.email ? address(req) : "",
+          ...(req.body.email ? {} : { email: "" }),
           reported: new Date(),
           weekly: !!req.body.email && req.body.weekly === true,
           discord:
@@ -243,7 +254,7 @@ router.post("/alerts", authenticated, async (req, res) => {
           status: "Scheduled",
         },
       },
-      { upsert: true },
+      { upsert: !req.body.email },
     );
   } else await jobs.prefs.deleteOne(filter);
   res.json({ success: true, data: {} });
@@ -260,4 +271,10 @@ router.post("/ask", (req, res) => {
         message: "Sign in again with GitHub on the Contribly server.",
       });
   return require("../services/cloudAI").ask(req, res, user.id);
+});
+router.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (["/login", "/callback", "/email"].includes(req.path))
+    return authError(res, 500);
+  next(err);
 });

@@ -5,7 +5,7 @@ const { rateLimit } = require("express-rate-limit");
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 
-dotenv.config({ path: require("node:path").join(__dirname, ".env") });
+if (require.main === module) dotenv.config({ path: require("node:path").join(__dirname, ".env") });
 
 const connectDB = require("./config/db");
 const githubRoutes = require("./routes/githubRoutes");
@@ -29,19 +29,13 @@ app.use(
   ),
 );
 
-const allowedOrigins = [
-  process.env.CLIENT_URL,
-  process.env.APP_ORIGIN,
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:3000",
-].filter(Boolean);
+const { allowed } = require("./config/origins").origins(process.env);
 
 app.use(
   "/api",
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowed.has(origin)) {
         return callback(null, true);
       }
       return callback(null, false);
@@ -96,18 +90,21 @@ app.use("/api/signals",require("./routes/signals"));
 app.use("/api/github", githubRoutes);
 app.use("/api/work", require("./routes/work"));
 app.use("/api/auth", require("./routes/auth"));
+app.get("/privacy", (req, res) =>
+  res.sendFile(require("node:path").join(__dirname, "../client/public/privacy.html")),
+);
 app.use(express.static(require("node:path").join(__dirname, "../client/dist")));
 app.use("/api/developers", developerRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
     success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`,
+    message: `Route not found: ${req.method} ${req.path}`,
   });
 });
 
 app.use((err, req, res, next) => {
-  require("./services/infra").log("request-failed",{code:err.code||"unexpected"});
+  require("./services/infra").log("request-failed", { method: req.method });
 
   const statusCode = err.statusCode || err.response?.status || 500;
   res.status(statusCode).json({

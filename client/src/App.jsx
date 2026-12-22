@@ -42,7 +42,7 @@ import "@fontsource-variable/inter/index.css";
 import { api, normalize, base } from "./data";
 import snapshot from "./snapshot.json";
 import { Row, Detail, Dialog, languages } from "./Core";
-import { Views } from "./Views";
+import { AccountLogin, Views } from "./Views";
 import "./style.css";
 import "./premium.css";
 import Landscape from "./Landscape";
@@ -818,12 +818,13 @@ function App({ auth, cap, warning }) {
           ) : modal === "detail" ? (
             <Detail x={selected} a={a} />
           ) : modal === "profile" ? (
+            <>
             <form className="form" onSubmit={analyze}>
               <Github />
-              <h2>Analyze GitHub profile</h2>
+              <h2>Analyze a public profile</h2>
               <p>
                 Use your public repositories and commits to rank live issues.
-                You can also analyze another public username.
+                Any public username works. No sign-in required.
               </p>
               <label>
                 GitHub username
@@ -839,11 +840,6 @@ function App({ auth, cap, warning }) {
               <button className="primary" disabled={!!busy}>
                 Analyze and find issues <ArrowRight />
               </button>
-              {auth.enabled && !auth.user && (
-                <a className="btn" href="/api/auth/login">
-                  Sign in with GitHub
-                </a>
-              )}
               {profile && (
                 <button
                   type="button"
@@ -854,6 +850,8 @@ function App({ auth, cap, warning }) {
                 </button>
               )}
             </form>
+            {auth.enabled && !auth.user && !base && <AccountLogin />}
+            </>
           ) : (
             <form
               className="form"

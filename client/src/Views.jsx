@@ -476,7 +476,8 @@ function Settings({ a }) {
   return (
     <>
       <div className="panel">
-        <h3>GitHub account</h3>
+        <h3>Contribly account</h3>
+        <a href="/privacy">Privacy and data controls</a>
         {a.auth.user ? (
           <>
             <p>
@@ -498,10 +499,7 @@ function Settings({ a }) {
             </button>
           </>
         ) : a.auth.enabled && !base ? (
-          <a className="primary" href="/api/auth/login">
-            <Github />
-            Sign in with GitHub
-          </a>
+          <AccountLogin />
         ) : (
           <p>
             Sign-in requires a same-origin deployment with APP_ORIGIN,
@@ -728,5 +726,17 @@ export function Views({ a, page }) {
         </>
       )}
     </>
+  );
+}
+export function AccountLogin() {
+  return (
+    <section className="account-login">
+      <strong>Sync your Contribly workspace</strong>
+      <p>Contribly is independent of GitHub. Sign in on github.com using OAuth to share your username and account ID. We never receive your password. Email access is optional.</p>
+      <div className="actions wrap">
+        <a className="primary" href="/api/auth/login"><Github /> Sign in with GitHub</a>
+        <a href="/privacy">Privacy policy</a>
+      </div>
+    </section>
   );
 }
