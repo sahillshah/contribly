@@ -517,11 +517,15 @@ function Settings({ a }) {
           MongoDB<b>{a.cap.db ? "Connected" : "Offline"}</b>
         </div>
         <div className="metric">
-          Local assistant<b>{a.cap.ai ? "Model configured" : "Disabled"}</b>
+          AI assistant
+          <b>{a.cap.provider ? a.cap.provider + " configured" : "Disabled"}</b>
         </div>
         <p>
-          Set OLLAMA_MODEL on the Express host to an installed local model name,
-          then restart the server.
+          {a.cap.provider === "Groq"
+            ? a.auth.user
+              ? "Open a public issue and select Assistant. Questions, drafts and code reviews use Groq."
+              : "Sign in with GitHub to use Groq."
+            : "Set GROQ_API_KEY on the server for cloud AI or OLLAMA_MODEL for a local model. Restart the server."}
         </p>
       </div>
       <div className="panel">

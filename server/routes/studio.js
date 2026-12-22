@@ -137,12 +137,22 @@ router.get("/calendar/:user/:year", async (req, res) => {
 });
 router.get("/capabilities", (req, res) =>
   ok(res, {
-    ai: !!process.env.OLLAMA_MODEL,
+    ai:
+      require("../services/cloudAI").configured() || !!process.env.OLLAMA_MODEL,
+    provider: require("../services/cloudAI").configured()
+      ? "Groq"
+      : process.env.OLLAMA_MODEL
+        ? "Ollama"
+        : null,
     token: !!process.env.GITHUB_TOKEN,
     db: require("mongoose").connection.readyState === 1,
   }),
 );
 router.post("/ask", async (req, res) => {
+  if (require("../services/cloudAI").configured())
+    return res
+      .status(401)
+      .json({ success: false, message: "Use the signed-in cloud assistant." });
   if (!process.env.OLLAMA_MODEL)
     return fail(
       res,

@@ -379,12 +379,14 @@ export function Drafts({ a, x, ctx }) {
       say("Preparing a model draft…");
       try {
         set(
-          await api("studio/ask", {
+          await api(a.cap.askPath, {
             question: prompts[i],
             context: JSON.stringify({
               issue: x.title,
               summary: x.description?.slice(0, 3000),
-              files: ctx?.relevantFileDetails?.slice(0, 6),
+              files: ctx?.relevantFileDetails
+                ?.slice(0, 6)
+                .map((f) => String(f.path || f.name || "").slice(0, 180)),
             }),
           }),
         );

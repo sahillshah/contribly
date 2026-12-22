@@ -248,3 +248,16 @@ router.post("/alerts", authenticated, async (req, res) => {
   } else await jobs.prefs.deleteOne(filter);
   res.json({ success: true, data: {} });
 });
+
+// Use the existing /api/auth session cookie without expanding its path.
+router.post("/ask", (req, res) => {
+  const user = sessions.get("s:" + get(req, "cbSession"));
+  if (!enabled || !user || req.headers.origin !== origin)
+    return res
+      .status(401)
+      .json({
+        success: false,
+        message: "Sign in again with GitHub on the Contribly server.",
+      });
+  return require("../services/cloudAI").ask(req, res, user.id);
+});

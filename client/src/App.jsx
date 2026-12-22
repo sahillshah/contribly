@@ -126,7 +126,11 @@ function Root() {
     <App
       key={auth.user?.id || "guest"}
       auth={auth}
-      cap={cap}
+      cap={{
+        ...cap,
+        ai: cap.ai && (cap.provider !== "Groq" || !!auth.user),
+        askPath: cap.provider === "Groq" ? "auth/ask" : "studio/ask",
+      }}
       warning={warning}
     />
   ) : (
@@ -739,6 +743,7 @@ function App({ auth, cap, warning }) {
                         .map((x) => x.id)
                         .join(",") + profile.analysis.profile.username
                     }
+                    cap={cap}
                     profile={profile}
                     list={list}
                     open={open}

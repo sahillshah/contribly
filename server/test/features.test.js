@@ -97,6 +97,7 @@ test("model adapter quotes review input and returns Ollama output with mocked tr
   const axios = require("axios");
   const app = require("../server");
   process.env.OLLAMA_MODEL = "fixture";
+  process.env.GROQ_API_KEY = "";
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => {
