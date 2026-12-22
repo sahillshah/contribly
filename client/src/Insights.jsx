@@ -150,6 +150,17 @@ export function Alerts({ a }) {
         .then(set)
         .catch((e) => say(e.message));
   }, [ready]);
+  async function enableEmail() {
+    try {
+      const { destination } = await api("auth/email", { consent: "email" });
+      const url = new URL(destination);
+      if (url.origin !== "https://github.com" || url.pathname !== "/login/oauth/authorize" ||
+          url.username || url.password) throw Error();
+      location.assign(url.href);
+    } catch {
+      say("Could not start email authorization. Check your sign-in and try again.");
+    }
+  }
   async function change(
     enabled,
     email,
@@ -184,10 +195,16 @@ export function Alerts({ a }) {
             <button className="btn" onClick={() => change(!sub.enabled, false)}>
               {sub.enabled ? "Stop checks" : "Enable background checks"}
             </button>
-            {sub.enabled && (sub.available || sub.email) && (
-              <button className="btn" onClick={() => change(true, !sub.email)}>
-                {sub.email ? "Stop email" : "Email my verified GitHub address"}
-              </button>
+            {sub.email && (
+              <button className="btn" onClick={() => change(true, false)}>Stop email</button>
+            )}
+            {sub.enabled && sub.available && !sub.email && (
+              <div>
+                <p>GitHub will let Contribly read your email addresses. We save your verified primary address for alerts until you stop email. <a href="/privacy">Privacy policy</a></p>
+                <button className="btn" type="button" onClick={enableEmail}>
+                  Enable email alerts with GitHub
+                </button>
+              </div>
             )}
           </div>
           {sub.email && (
@@ -212,8 +229,7 @@ export function Alerts({ a }) {
           )}
           {!sub.available && (
             <p>
-              Email requires SMTP and a verified primary GitHub address. Sign in
-              again after configuration.
+              Email delivery is unavailable on this server.
             </p>
           )}
           <p>

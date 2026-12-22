@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy at Contribly · Contribly</title>
+  <link rel="stylesheet" href="/trust.css">
+</head>
+<body>
+<main>
+  <header><a href="/"><img src="/logo.svg" alt="" width="34" height="34">Contribly</a></header>
+  <h1>Privacy at Contribly</h1>
+  <p>Contribly is an independent tool for discovering open-source work. We’re not affiliated with GitHub. You can explore public projects without signing in.</p>
+  <h2>Public searches and profiles</h2>
+  <p>We send searches, repository names and public usernames to GitHub to find issues and analyze public contributions. Results may be cached. When MongoDB is connected, we can store profile details, repository activity and inferred skills by username, even for guest searches. Later analyses can update these records.</p>
+  <h2>Signing in with GitHub</h2>
+  <p>GitHub handles your password on github.com. Contribly exchanges a temporary code on the server and uses the access token to read your GitHub ID and login. We don’t save the OAuth token in your workspace or session. Ordinary sign-in requests no additional scopes.</p>
+  <p>Two essential HTTP-only cookies link your browser to temporary server memory. The authorization cookie lasts up to 10 minutes and the session cookie up to 8 hours. Signing out ends the current session. Server restarts can end it sooner.</p>
+  <h2>Workspace and teams</h2>
+  <p>Saved issues, notes, preferences and sync information can stay in browser storage after sign-out. Guest and account workspaces are separate. The browser also caches app files for offline use. Syncing or uploading sends workspace data to MongoDB under your GitHub ID. Team boards store member identities and shared content visible to other members.</p>
+  <h2>Notifications</h2>
+  <p>Background checks use your cloud watchlist and pull requests even when the app is closed. Choosing email alerts requests GitHub’s <code>user:email</code> permission to read your email addresses. We store your verified primary address with your subscription and use the configured mail provider for alerts and optional weekly summaries. Enabled Discord alerts send updates to the configured channel.</p>
+  <h2>AI and infrastructure</h2>
+  <p>AI requests can include your prompt and selected issue or project context. Depending on configuration, the server sends these to Groq or an Ollama instance. Avoid including secrets. Hosting and database providers process requests and stored data. Infrastructure logs may include IP addresses and request metadata.</p>
+  <h2>Retention and deletion</h2>
+  <p>Workspace, subscription and public analysis records have no automatic deletion deadline in the app. In <a href="/#Notifications">Notifications</a>, Stop email removes the saved address. Stop checks removes the subscription. Already delivered messages remain with recipients.</p>
+  <p>In <a href="/#Settings">Settings</a>, Delete cloud copy removes your synced workspace, subscriptions and boards you own, leaves other teams and signs you out of this session. It doesn’t erase public analyses, shared content on other boards or browser data. Use Clear local data for the current workspace, or clear site data in your browser for all local copies. Repeat on other devices.</p>
+  <p>You can revoke Contribly in <a href="https://github.com/settings/applications">GitHub’s authorized applications</a>. Revocation and sign-out don’t delete saved data. Provider logs and backups follow provider retention settings.</p>
+  <footer><a class="primary" href="/">Return to Contribly</a><a href="/#Settings">Manage your data</a></footer>
+</main>
+</body>
+</html>

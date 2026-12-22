@@ -20,7 +20,8 @@ self.addEventListener("fetch", (e) => {
   if (
     u.origin !== location.origin ||
     e.request.method !== "GET" ||
-    u.pathname.startsWith("/api/")
+    u.pathname.startsWith("/api/") ||
+    u.pathname === "/privacy" || u.pathname.endsWith(".html")
   )
     return;
   if (
