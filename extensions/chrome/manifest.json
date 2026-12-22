@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"Open in Contribly","version":"1.0.0","description":"Open the current public GitHub issue in your local Contribly app.","permissions":["activeTab"],"action":{"default_title":"Open in Contribly"},"background":{"service_worker":"open.js"}}

@@ -1,0 +1,10 @@
+{
+  "name": "contribly-premium",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix server && npm ci --prefix client && npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "test": "npm test --prefix server",
+    "dev": "node server/server.js"
+  }
+}

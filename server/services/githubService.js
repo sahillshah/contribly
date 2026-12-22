@@ -144,7 +144,7 @@ const shouldFilterIssue = (issue) => {
 ========================================================= */
 
 const calculateDifficultyFit = (difficultyScore, experienceLevel = "all") => {
-  const safeDiff = Math.max(0, Math.min(100, Number(difficultyScore) || 50));
+  const safeDiff = Math.max(0, Math.min(100, Number.isFinite(difficultyScore) ? difficultyScore : 50));
 
   if (experienceLevel === "beginner") {
     return Math.round(100 - safeDiff);
@@ -347,7 +347,7 @@ const searchIssues = async ({
     activeScope = "custom";
   } else if (safeMode === "gsoc") {
     const orgList =
-      GSOC_ORGS_BY_LANGUAGE[safeLanguage] || GSOC_ORGS_BY_LANGUAGE.javascript;
+      GSOC_ORGS_BY_LANGUAGE[safeLanguage==="c++"?"cpp":safeLanguage] || GSOC_ORGS_BY_LANGUAGE.javascript;
 
     const batchSize = 5;
     const totalBatches = Math.ceil(orgList.length / batchSize);
@@ -484,7 +484,7 @@ const searchIssues = async ({
 
   // Throttled repo health lookups to prevent GitHub secondary burst rate limits
   const healthEntries = await runWithConcurrency(
-    uniqueRepoUrls.slice(0, 12),
+    uniqueRepoUrls.slice(0, process.env.GITHUB_TOKEN ? 12 : 5),
     CONCURRENCY_LIMIT,
     async (repoUrl) => {
       try {
@@ -516,12 +516,8 @@ const searchIssues = async ({
       safeExp
     );
 
-    const contributionScore = calculateContributionScore(
-      issue.quality.score,
-      repositoryHealth.score,
-      skillMatch.score,
-      difficultyFitScore
-    );
+    const ranking = require('./ranking').rank(skillMatch, issue.quality.score, repositoryHealth.score, difficultyFitScore, issue.isUnassigned);
+    const contributionScore = ranking.score;
 
     const scoreExplanation = generateContributionExplanation({
       contributionScore,
@@ -533,6 +529,7 @@ const searchIssues = async ({
 
     return {
       ...issue,
+      ranking,
       repositoryHealth,
       skillMatch,
       difficulty,
@@ -560,4 +557,4 @@ module.exports = {
   searchIssues,
   calculateContributionScore,
   calculateDifficultyFit,
-};
+};module.exports.organizations=GSOC_ORGS_BY_LANGUAGE;

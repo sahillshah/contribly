@@ -4,7 +4,7 @@ const { buildSkillConfidence } = require("./skillConfidenceService");
 const { buildSkillProficiency } = require("./skillProficiencyService");
 const { analyzeGitHubContributions } = require("./githubContributionService");
 
-const MAX_REPOS_TO_INSPECT = 12;
+const MAX_REPOS_TO_INSPECT = process.env.GITHUB_TOKEN ? 12 : 2;
 const CONCURRENCY_LIMIT = 5;
 
 const JS_ECOSYSTEM_LANGUAGES = new Set([
@@ -266,7 +266,8 @@ const analyzeRepository = async (repository, shouldScanPackages = true) => {
   }
 
   if (normalizedLang && !JS_ECOSYSTEM_LANGUAGES.has(normalizedLang)) {
-    return baseInfo;
+    const info=await require('./manifestService').evidenceFor(normalizedLang,repository.full_name,path=>getRepositoryFile(owner,repo,path))
+    return {...baseInfo,...info};
   }
 
   const packageFiles = await getRepositoryPackageJsons(owner, repo);
@@ -461,7 +462,7 @@ const analyzeGitHubProfile = async (username, { forceRefresh = false } = {}) => 
 
     const ownRepositories = allRepositories.filter((repo) => !repo.fork);
     const repositories =
-      ownRepositories.length > 0 ? ownRepositories : allRepositories;
+      ownRepositories;
 
     const languageAnalysis = calculateLanguageScore(repositories);
 
@@ -542,11 +543,7 @@ const analyzeGitHubProfile = async (username, { forceRefresh = false } = {}) => 
     };
   };
 
-  if (forceRefresh) {
-    return runAnalysis();
-  }
-
-  return getOrSet(cacheKey, CACHE_TTL.PROFILE, runAnalysis);
+  return getOrSet(cacheKey, CACHE_TTL.PROFILE, runAnalysis, forceRefresh);
 };
 
 module.exports = {

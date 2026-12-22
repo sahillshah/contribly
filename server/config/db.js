@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 
 const connectDB = async () => {
   try {
-    await mongoose.connect(process.env.MONGODB_URI, {
+    await mongoose.connect(process.env.MONGODB_URI || process.env.MONGO_URI, {
       family: 4,
       serverSelectionTimeoutMS: 10000,
     });
@@ -16,7 +16,7 @@ const connectDB = async () => {
       error.message
     );
 
-    process.exit(1);
+    return false;
   }
 };
 

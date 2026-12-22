@@ -17,13 +17,36 @@ const createGitHubClient = (userToken = null) => {
 
   const client = axios.create({
     baseURL: GITHUB_BASE_URL,
-    timeout: 15000,
+    adapter: "fetch",
+    timeout: 24000,
     headers,
   });
 
+  client.interceptors.request.use((config) => {
+    const { remaining, reset } = require("./infra").metrics;
+    if (
+      !config.url.startsWith("/search/") &&
+      config.url !== "/graphql" &&
+      remaining === 0 &&
+      reset > Date.now() / 1000
+    )
+      throw Object.assign(
+        Error(
+          "GitHub quota exhausted. Retry after " +
+            new Date(reset * 1000).toISOString(),
+        ),
+        { statusCode: 429 },
+      );
+    return config;
+  });
   client.interceptors.response.use(
     (response) => {
       const remaining = Number(response.headers["x-ratelimit-remaining"]);
+      if (response.headers["x-ratelimit-resource"] === "core")
+        Object.assign(require("./infra").metrics, {
+          remaining,
+          reset: Number(response.headers["x-ratelimit-reset"]),
+        });
       if (!Number.isNaN(remaining) && remaining <= 20) {
         console.warn(`⚠️ GitHub API rate limit low: ${remaining} remaining`);
       }
@@ -39,7 +62,7 @@ const createGitHubClient = (userToken = null) => {
           ? new Date(Number(resetHeader) * 1000).toISOString()
           : "soon";
         const rateError = new Error(
-          `GitHub API rate limit exceeded. Resets at ${resetTime}`
+          `GitHub API rate limit exceeded. Resets at ${resetTime}`,
         );
         rateError.statusCode = 429;
         rateError.code = "GITHUB_RATE_LIMIT";
@@ -48,7 +71,7 @@ const createGitHubClient = (userToken = null) => {
 
       if (status === 429) {
         const secondaryError = new Error(
-          "GitHub secondary rate limit hit. Please retry in a minute."
+          "GitHub secondary rate limit hit. Please retry in a minute.",
         );
         secondaryError.statusCode = 429;
         secondaryError.code = "GITHUB_SECONDARY_RATE_LIMIT";
@@ -56,7 +79,7 @@ const createGitHubClient = (userToken = null) => {
       }
 
       return Promise.reject(error);
-    }
+    },
   );
 
   return client;
@@ -75,9 +98,8 @@ const runWithConcurrency = async (items, limit, worker) => {
     }
   };
 
-  const workers = Array.from(
-    { length: Math.min(limit, items.length) },
-    () => execute()
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () =>
+    execute(),
   );
 
   await Promise.all(workers);

@@ -1,861 +1,941 @@
-import { useState } from "react";
-import "./App.css";
-import Issues from "./Issues";
+import { Recommend } from "./Recommend";
+import { useCloud } from "./cloud";
+import { personal } from "./ranking";
+import { offline } from "./preview";
+import React, { useState, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
 import {
-  AlertTriangleIcon,
-  ArrowRightIcon,
-  ArrowUpRightIcon,
-  FolderCodeIcon,
-  GitBranchIcon,
-  GitCommitIcon,
-  GitPullRequestIcon,
-  LayersIcon,
-  MapPinIcon,
-  MessageSquareIcon,
-  RefreshIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  StarIcon,
-} from "./Icons";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
-
-const SAMPLE_USERS = ["sahillshah"];
-
-const LANGUAGE_COLORS = [
-  "#38bdf8",
-  "#10b981",
-  "#f59e0b",
-  "#a78bfa",
-  "#f43f5e",
-  "#2dd4bf",
-  "#fb923c",
+  Compass,
+  LayoutDashboard,
+  FolderGit2,
+  GraduationCap,
+  PanelLeft,
+  GitPullRequest,
+  Bookmark,
+  BookOpen,
+  ChartNoAxesColumn,
+  Settings,
+  Bell,
+  Search,
+  ChevronRight,
+  ChevronDown,
+  ArrowRight,
+  ArrowUpRight,
+  SlidersHorizontal,
+  RefreshCw,
+  Kanban,
+  Plus,
+  Github,
+  UserRound,
+  Inbox,
+  Check,
+  X,
+  SquareStack,
+  ArrowDownWideNarrow,
+  Sun,
+  Moon,
+  Menu,
+  Command,
+  Radio,
+} from "lucide-react";
+import "@fontsource-variable/inter/index.css";
+import { api, normalize, base } from "./data";
+import snapshot from "./snapshot.json";
+import { Row, Detail, Dialog, languages } from "./Core";
+import { Views } from "./Views";
+import "./style.css";
+import "./premium.css";
+import Landscape from "./Landscape";
+import { Palette, Extra, Guide } from "./Extra";
+import { Scale, BriefcaseBusiness, Users, Award } from "lucide-react";
+const groups = [
+  [
+    "",
+    ["Home", LayoutDashboard],
+    ["Discover", Compass],
+    ["Explore", FolderGit2],
+    ["Compare", Scale],
+    ["Opportunities", BriefcaseBusiness],
+    ["GSoC", GraduationCap],
+  ],
+  [
+    "Workspace",
+    ["My work", SquareStack],
+    ["Tracker", Kanban],
+    ["Team", Users],
+    ["Saved", Bookmark],
+  ],
+  [
+    "Insights",
+    ["Portfolio", Award],
+    ["Analytics", ChartNoAxesColumn],
+    ["Learn", BookOpen],
+    ["Notifications", Bell],
+  ],
 ];
-
-const formatLabel = (value) => {
-  if (!value) return "";
-  return String(value)
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[-_]/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+const paths = [
+  ...groups.flatMap((g) => g.slice(1).map((p) => p[0])),
+  "Settings",
+];
+const current = () =>
+  location.hash.startsWith("#Portfolio/")
+    ? "Portfolio"
+    : paths.find((n) => encodeURIComponent(n) === location.hash.slice(1)) ||
+      "Discover";
+const clean = {
+  level: "All",
+  language: "All",
+  target: "",
+  scope: "latest",
+  experience: "all",
+  unassigned: true,
 };
-
-const normalizeLevel = (level) => {
-  const val = String(level || "").toLowerCase();
-  if (val === "advanced" || val === "intermediate" || val === "beginner") {
-    return val;
+const empty = {
+  history: {},
+  saved: {},
+  board: {},
+  watches: [],
+  seen: [],
+  done: {},
+  stars: [],
+  alerts: [],
+};
+function stored(key, value) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? value;
+  } catch {
+    return value;
   }
-  return "unknown";
-};
+}
+function Root() {
+  const [auth, login] = useState(null),
+    [cap, caps] = useState({}),
+    [warning, set] = useState("");
+  useEffect(() => {
+    api("auth/me")
+      .then(login)
+      .catch((e) => {
+        login({});
+        set(e.message);
+      });
+    api("studio/capabilities")
+      .then(caps)
+      .catch(() => set("API unavailable. Viewing the built-in snapshot."));
+  }, []);
+  return auth ? (
+    <App
+      key={auth.user?.id || "guest"}
+      auth={auth}
+      cap={cap}
+      warning={warning}
+    />
+  ) : (
+    <p style={{ padding: 30 }}>Opening Contribly…</p>
+  );
+}
+function App({ auth, cap, warning }) {
+  const key = "studio3:" + (auth.user?.id || "guest");
+  const [db, write] = useState(() => ({ ...empty, ...stored(key, empty) })),
+    [page, pageSet] = useState(current),
+    [dark, theme] = useState(() => stored("studio-dark", false)),
+    [closed, fold] = useState(false),
+    [mobile, menu] = useState(false),
+    [modal, pop] = useState(""),
+    [selected, select] = useState(null),
+    [filter, setFilter] = useState(clean),
+    [draft, edit] = useState(clean),
+    [query, search] = useState(""),
+    [sort, order] = useState("Curated"),
+    [feed, results] = useState(snapshot),
+    [busy, wait] = useState(""),
+    [error, err] = useState(warning),
+    [profile, identify] = useState(null),
+    [name, type] = useState(auth.user?.login || ""),
+    [source, sourceSet] = useState("Snapshot · 21 Dec 2026"),
+    [more, next] = useState(0),
+    [target, locate] = useState({ repo: "", path: "" }),
+    [stack, stackSet] = useState("TypeScript"),
+    [scope, scopeSet] = useState("All issues");
+  const cloud = useCloud(auth, cap, db, write, empty);
+  const searchBox = useRef();
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const link = q
+      .get("issue")
+      ?.match(/^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/(\d+)\/?$/);
+    if (link && !link[1].includes("..")) {
+      wait("Loading GitHub issue…");
+      api("signals/open/" + link[1] + "/" + link[2])
+        .then((x) => {
+          results([x]);
+          sourceSet("GitHub · " + x.repo);
+          select(x);
+          if (innerWidth < 1051) pop("detail");
+        })
+        .catch((e) => err(e.message))
+        .finally(() => wait(""));
+    } else if (/^[\w-]+\/[\w.-]+$/.test(q.get("repo") || ""))
+      explore(q.get("repo"));
+  }, []);
 
-function App() {
-  const [username, setUsername] = useState("");
-  const [developer, setDeveloper] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const analyzeProfile = async (overrideUsername) => {
-    const targetUsername = (
-      typeof overrideUsername === "string" ? overrideUsername : username
-    )
-      .trim()
-      .replace(/^@/, "");
-
-    if (!targetUsername) {
-      setError("Please enter a GitHub username.");
-      return;
-    }
-
-    if (typeof overrideUsername === "string") {
-      setUsername(targetUsername);
-    }
-
-    setLoading(true);
-    setError("");
-
+  useEffect(() => {
+    if (warning) err(warning);
+  }, [warning]);
+  useEffect(() => {
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/developers/github/${encodeURIComponent(
-          targetUsername
-        )}`
-      );
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Failed to analyze GitHub profile."
-        );
+      localStorage.setItem(key, JSON.stringify(db));
+    } catch {
+      err("Local storage full. Export your workspace in Settings.");
+    }
+  }, [db]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("studio-dark", JSON.stringify(dark));
+    } catch {}
+  }, [dark]);
+  useEffect(() => {
+    function hash() {
+      pageSet(current());
+      pop("");
+      menu(false);
+      search("");
+      err("");
+      window.scrollTo(0, 0);
+    }
+    function keys(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!document.querySelector("dialog[open]")) {
+          pop("command");
+        }
       }
-
-      setDeveloper(result.data);
-    } catch (err) {
-      console.error("Profile Analysis Error:", err);
-      setError(
-        err.message || "Something went wrong while analyzing this profile."
+      if (e.key === "Escape") menu(false);
+    }
+    addEventListener("hashchange", hash);
+    addEventListener("keydown", keys);
+    return () => {
+      removeEventListener("hashchange", hash);
+      removeEventListener("keydown", keys);
+    };
+  }, []);
+  function nav(n) {
+    location.hash = encodeURIComponent(n);
+    pageSet(n);
+    menu(false);
+    pop("");
+    search("");
+    err("");
+    window.scrollTo(0, 0);
+  }
+  function change(field, v) {
+    write((old) => ({
+      ...old,
+      [field]: typeof v === "function" ? v(old[field]) : v,
+    }));
+  }
+  function save(x) {
+    change("saved", (old) => {
+      const o = { ...old };
+      if (o[x.id]) delete o[x.id];
+      else o[x.id] = x;
+      return o;
+    });
+  }
+  function open(x) {
+    select(x);
+    document.querySelector(".desktop")?.scrollTo(0, 0);
+    if (innerWidth < 1051 || !["Discover", "Saved"].includes(page))
+      pop("detail");
+  }
+  function explore(repo, path = "") {
+    locate({ repo, path });
+    nav("Explore");
+  }
+  function personalize() {
+    menu(false);
+    pop("profile");
+  }
+  async function refresh(f = filter, person = profile, n = 1) {
+    wait("Fetching issues from GitHub…");
+    err("");
+    try {
+      const language =
+        f.language === "All" ? person?.language || stack : f.language;
+      const params = new URLSearchParams({
+        language,
+        mode: f.scope,
+        experienceLevel: f.experience,
+        target: f.target.trim(),
+        label: "all",
+        unassignedOnly: f.unassigned,
+        noLinkedPr: f.unassigned,
+        skills: JSON.stringify(person?.skills || []),
+        page: n,
+        perPage: 15,
+      });
+      const data = await api("github/issues?" + params);
+      const incoming = data.issues.map((x) => ({
+        ...normalize(
+          x,
+          x.repositoryHealth?.repository?.language ||
+            (f.target ? "Unspecified" : language),
+        ),
+        guest: !person,
+        matchedFor: person?.analysis?.profile?.username,
+      }));
+      results(
+        n === 1
+          ? incoming
+          : [...new Map([...feed, ...incoming].map((x) => [x.id, x])).values()],
       );
-      setDeveloper(null);
+      next(data.hasMore ? n + 1 : 0);
+      select(null);
+      sourceSet("GitHub · " + (f.target || language));
+      order(person ? "Best fit" : "Quality");
+      setFilter(f);
+      search("");
+      scopeSet("All issues");
+      write((old) => {
+        const found = incoming.filter(
+          (x) =>
+            !old.seen.includes(x.id) &&
+            old.watches.some((w) =>
+              [x.repo, x.lang, x.title, x.tag]
+                .join(" ")
+                .toLowerCase()
+                .includes(w.toLowerCase()),
+            ),
+        );
+        return {
+          ...old,
+          seen: [...new Set([...incoming.map((x) => x.id), ...old.seen])].slice(
+            0,
+            500,
+          ),
+          alerts: [...found, ...old.alerts].slice(0, 25),
+        };
+      });
+    } catch (e) {
+      err(e.message + " Previous results retained.");
     } finally {
-      setLoading(false);
+      wait("");
     }
-  };
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    analyzeProfile();
-  };
-
-  const scrollToSection = (sectionId) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
-  const analysis = developer?.analysis || {};
-  const devDoc = developer?.developer || {};
-  const analysisProfile = analysis.profile || {};
-
-  const displayName =
-    analysisProfile.name ||
-    devDoc.username ||
-    analysisProfile.username ||
-    username;
-
-  const displayHandle =
-    analysisProfile.username ||
-    devDoc.githubUsername ||
-    username;
-
-  const avatarUrl = devDoc.avatarUrl || analysisProfile.avatar || "";
-  const githubUrl = devDoc.githubUrl || analysisProfile.profileUrl || "";
-  const bio = devDoc.bio || analysisProfile.bio || "";
-  const location = devDoc.location || analysisProfile.location || "";
-  const publicRepos =
-    devDoc.publicRepositories ?? analysisProfile.publicRepositories ?? 0;
-  const followers = devDoc.followers ?? analysisProfile.followers ?? 0;
-  const totalStars = analysis.repositories?.totalStars ?? 0;
-  const forksExcluded = analysis.repositories?.forksExcluded ?? 0;
-
-  const skills = Array.isArray(analysis.skills) ? analysis.skills : [];
-  const technologies = Array.isArray(analysis.technologies)
-    ? analysis.technologies
-    : [];
-  const repositories = Array.isArray(analysis.repositoryAnalysis)
-    ? analysis.repositoryAnalysis
-    : [];
-  const languages = Array.isArray(analysis.languageAnalysis)
-    ? analysis.languageAnalysis
-    : [];
-  const skillProficiency = Array.isArray(analysis.skillProficiency)
-    ? analysis.skillProficiency
-    : [];
-  const skillConfidence = Array.isArray(analysis.skillConfidence)
-    ? analysis.skillConfidence
-    : [];
-
-  const depthSummary =
-    analysis.contributionDepth?.summary || analysis.contributionDepth || {};
-
-  const primaryLanguage =
-    languages[0]?.language || languages[0]?.skill || "javascript";
-
-  // Build unified skill list prioritizing proficiency rows, falling back to confidence
-  const skillMatrix =
-    skillProficiency.length > 0
-      ? skillProficiency
-      : skillConfidence.map((item) => ({
-          skill: item.skill,
-          level: item.level || "beginner",
-          score: item.confidence || 0,
-          confidence: item.confidence || 0,
-          repositoryCount: item.repositoryCount || 0,
-          contributionCount: 0,
+  }
+  async function analyze(e) {
+    e.preventDefault();
+    pop("");
+    nav("Discover");
+    wait("Analyzing public GitHub activity…");
+    try {
+      const { analysis: a } = await api(
+        "developers/github/" +
+          encodeURIComponent(name.trim()) +
+          (profile?.analysis.profile.username.toLowerCase() ===
+          name.trim().toLowerCase()
+            ? "?refresh=true"
+            : ""),
+      );
+      const skill = (a.skillProficiency || []).slice(0, 15).map((i) => ({
+        skill: i.skill,
+        proficiency: i.proficiency || i.level,
+        score: i.score ?? 35,
+      }));
+      const top = skill.slice(0, 5),
+        avg = top.reduce((s, i) => s + Number(i.score), 0) / (top.length || 1);
+      const has = (level) =>
+        top.some((t) => t.proficiency?.toLowerCase() === level);
+      const experience =
+        has("advanced") || avg >= 72
+          ? "advanced"
+          : has("intermediate") || avg >= 45
+            ? "intermediate"
+            : top.length
+              ? "beginner"
+              : "all";
+      const language =
+        languages.find(
+          (s) =>
+            s.toLowerCase() ===
+            a.languageAnalysis?.[0]?.language?.replace("cpp", "c++"),
+        ) || stack;
+      const person = {
+        analysis: a,
+        skills: skill.length ? skill : a.skills || [],
+        language,
+      };
+      identify(person);
+      const day = new Date().toISOString().slice(0, 10),
+        login = a.profile.username;
+      const scores = Object.fromEntries(
+        (a.skillProficiency || []).map((r) => [r.skill, Number(r.score)]),
+      );
+      if (Object.keys(scores).length)
+        change("history", (old) => ({
+          ...old,
+          [login]: [
+            ...(Array.isArray(old[login]) ? old[login] : []).filter(
+              (r) => r.date !== day,
+            ),
+            { date: day, scores },
+          ].slice(-365),
         }));
-
+      stackSet(language);
+      if (profile && profile.analysis.profile.username !== a.profile.username) {
+        results(snapshot);
+        sourceSet("Snapshot · 21 Dec 2026");
+        setFilter(clean);
+        next(0);
+        select(null);
+      }
+      await refresh({ ...clean, language, experience }, person);
+    } catch (e) {
+      err(e.message);
+      wait("");
+    }
+  }
+  const isSaved = page === "Saved",
+    pool = isSaved ? Object.values(db.saved) : feed;
+  const list = pool.filter(
+    (x) =>
+      (isSaved ||
+        scope === "All issues" ||
+        (scope === "Easy" ? x.level === "easy" : x.isUnassigned)) &&
+      (isSaved || filter.level === "All" || filter.level === x.level) &&
+      (isSaved ||
+        filter.language === "All" ||
+        !x.snapshot ||
+        x.lang === filter.language) &&
+      [
+        x.repo,
+        x.title,
+        x.lang,
+        x.tag,
+        x.level,
+        "#" + x.num,
+        ...(x.labels || []),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const examples = Object.values({
+    ...db.saved,
+    ...Object.fromEntries(
+      Object.values(db.board).map((r) => [r.issue.id, r.issue]),
+    ),
+  });
+  if (sort === "For you") {
+    const scores = new Map(list.map((x) => [x.id, personal(x, examples)]));
+    list.sort((x, y) => scores.get(y.id) - scores.get(x.id));
+  } else if (sort !== "Curated")
+    list.sort((x, y) =>
+      sort === "Newest"
+        ? Date.parse(y.updatedAt) - Date.parse(x.updatedAt)
+        : sort === "Discussion"
+          ? y.comments - x.comments
+          : sort === "Best fit"
+            ? (y.score ?? 0) - (x.score ?? 0)
+            : y.quality.score - x.quality.score,
+    );
+  const focus = list.find((x) => x.id === selected?.id) || list[0];
+  const a = {
+    ...db,
+    cloud,
+    change,
+    write,
+    profile,
+    auth,
+    cap,
+    nav,
+    open,
+    explore,
+    pop,
+    focus,
+    save,
+    update: (v) => change("board", v),
+    stack,
+    stackSet,
+    target,
+    locate,
+    feed,
+    personalize,
+    refresh,
+    filter,
+    clean,
+    err,
+    busy,
+    dark,
+    theme,
+    identify,
+  };
+  const counts = {
+    Saved: Object.keys(db.saved).length,
+    Tracker: Object.keys(db.board).length,
+    Notifications: db.alerts.length,
+  };
   return (
-    <div className="app">
-      {/* ================= NAVBAR ================= */}
-      <nav className="navbar">
-        <div className="nav-container">
-          <a href="#top" className="brand">
-            <span className="brand-mark">C</span>
-            <span>Contribly</span>
-          </a>
-
-          <div className="nav-links">
-            {developer && (
-              <>
-                <a href="#profile">Overview</a>
-                <a href="#skills">Skills</a>
-                <a href="#repositories">Repos</a>
-              </>
+    <div
+      className={
+        "shell " +
+        (dark ? "dark " : "") +
+        (closed ? "fold " : "") +
+        (mobile ? "mobile" : "")
+      }
+    >
+      {mobile && (
+        <button
+          className="veil"
+          aria-label="Close navigation"
+          onClick={() => menu(false)}
+        />
+      )}
+      <aside>
+        <button className="brand" onClick={() => nav("Home")}>
+          <img
+            src={
+              offline
+                ? document.querySelector("link[rel=icon]").href
+                : "/logo.svg"
+            }
+          />
+          Contribly
+        </button>
+        {groups.map(([heading, ...links]) => (
+          <div key={heading} className="navgroup">
+            {heading && <small>{heading}</small>}
+            {links.map(([title, Icon]) => (
+              <button
+                key={title}
+                className={page === title ? "selected" : ""}
+                onClick={() => nav(title)}
+              >
+                <Icon />
+                {title}
+                {counts[title] > 0 && <em>{counts[title]}</em>}
+              </button>
+            ))}
+          </div>
+        ))}
+        <footer>
+          <button
+            onClick={() => nav("Settings")}
+            className={page === "Settings" ? "selected" : ""}
+          >
+            <Settings />
+            Settings
+          </button>
+          <button className="account" onClick={personalize}>
+            <span className="avatar">
+              {auth.user?.login?.[0]?.toUpperCase() || <UserRound />}
+            </span>
+            <span>
+              {auth.user?.login || "Guest workspace"}
+              <small>
+                {profile
+                  ? "@" + profile.analysis.profile.username
+                  : "Analyze profile"}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
+        </footer>
+      </aside>
+      <main>
+        <header>
+          <button
+            className="icon"
+            aria-label="Toggle navigation"
+            onClick={() => (innerWidth < 901 ? menu(!mobile) : fold(!closed))}
+          >
+            <PanelLeft />
+          </button>
+          <div className="crumb">
+            {offline ? "Offline preview" : "Workspace"} <ChevronRight />
+            <b>{page}</b>
+          </div>
+          <label className="search">
+            <Search />
+            <input
+              ref={searchBox}
+              aria-label="Search issues"
+              value={query}
+              placeholder="Search issues..."
+              onFocus={() => {
+                if (!["Discover", "Saved"].includes(page)) nav("Discover");
+              }}
+              onChange={(e) => search(e.target.value)}
+            />
+            {query ? (
+              <button aria-label="Clear search" onClick={() => search("")}>
+                <X />
+              </button>
+            ) : (
+              <button aria-label="Commands" onClick={() => pop("command")}>
+                <kbd>Ctrl K</kbd>
+              </button>
             )}
-            <a href="#issues">Issue Discovery</a>
-            <a
-              href="https://github.com/sahillshah/contribly"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub <ArrowUpRightIcon size={14} />
-            </a>
-            {developer && (
-              <div className="nav-user-pill">
-                {avatarUrl && (
-                  <img
-                    src={avatarUrl}
-                    alt={displayHandle}
-                    className="nav-avatar"
+          </label>
+          <button
+            className="icon"
+            aria-label="Change theme"
+            onClick={() => theme(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+          <button
+            className="icon notify"
+            aria-label="View notifications"
+            onClick={() => nav("Notifications")}
+          >
+            <Bell />
+            {db.alerts.length > 0 && <i />}
+          </button>
+        </header>
+        <article>
+          {page === "Discover" ? (
+            <section className="sky">
+              <Landscape />
+              <h1>Discover issues</h1>
+              <p>Find open-source work that fits your skills.</p>
+              <div className="actions">
+                <button
+                  className="primary"
+                  disabled={!!busy}
+                  onClick={personalize}
+                >
+                  <Github />
+                  {profile
+                    ? "@" + profile.analysis.profile.username
+                    : "Analyze profile"}
+                </button>
+                <button className="tour" onClick={() => pop("guide")}>
+                  Quick start <ArrowRight />
+                </button>
+              </div>
+            </section>
+          ) : (
+            <div className="heading">
+              <div>
+                <h1>
+                  {page === "Discover"
+                    ? "Discover issues"
+                    : isSaved
+                      ? "Saved issues"
+                      : page}
+                </h1>
+                <p>
+                  {
+                    {
+                      Discover: "Find open-source work that fits your skills.",
+                      Home: "Your contributions and next steps.",
+                      Explore: "Read a public codebase before choosing a task.",
+                      Compare:
+                        "Compare project activity and recent review outcomes.",
+                      Team: "Share a contribution board with invited GitHub users.",
+                      Portfolio:
+                        "Share a public record of merged pull requests.",
+                      Opportunities:
+                        "Browse current public calls for contributors.",
+                      GSoC: "Research organizations and shortlist your favorites.",
+                      Tracker:
+                        "Move contributions from first contact to merge.",
+                      Saved: "Your bookmarked opportunities.",
+                      Analytics: "Activity from your profile and tracker.",
+                      Learn: "Practice skills that appear in your issues.",
+                      Notifications: "Watch issues and check pull requests.",
+                      Settings:
+                        "Manage your account, integrations and workspace.",
+                      "My work": "Resume your current contributions.",
+                    }[page]
+                  }
+                </p>
+              </div>
+              <button
+                className="primary"
+                disabled={!!busy}
+                onClick={personalize}
+              >
+                <Github />
+                {profile
+                  ? "@" + profile.analysis.profile.username
+                  : "Analyze profile"}
+              </button>
+            </div>
+          )}
+          {(busy || error) && (
+            <div role="status">
+              {busy || error}
+              {!busy && (
+                <button
+                  className="icon"
+                  aria-label="Dismiss"
+                  onClick={() => err("")}
+                >
+                  <X />
+                </button>
+              )}
+            </div>
+          )}
+          {isSaved || page === "Discover" ? (
+            <div className="split">
+              <div className="left">
+                <div className="controls">
+                  {!isSaved && (
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        edit(filter);
+                        pop("filter");
+                      }}
+                    >
+                      <SlidersHorizontal />
+                      Filters
+                      {filter.level !== "All" ? " · " + filter.level : ""}
+                    </button>
+                  )}
+                  <label className="btn chooser">
+                    <ArrowDownWideNarrow />
+                    {sort}
+                    <ChevronDown />
+                    <select
+                      aria-label="Sort results"
+                      value={sort}
+                      onChange={(e) => order(e.target.value)}
+                    >
+                      {[
+                        "Curated",
+                        ...(examples.length || sort === "For you"
+                          ? ["For you"]
+                          : []),
+                        "Newest",
+                        "Discussion",
+                        "Quality",
+                        ...(profile ? ["Best fit"] : []),
+                      ].map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {!isSaved && (
+                    <button
+                      className="btn live"
+                      disabled={!!busy}
+                      onClick={() => refresh()}
+                    >
+                      <RefreshCw />
+                      Refresh
+                    </button>
+                  )}
+                </div>
+                <div className="listhead">
+                  <b>{list.length} issues</b>
+                  <span>{isSaved ? "Bookmarks" : source}</span>
+                </div>
+                {profile && cap.ai && list.length > 0 && (
+                  <Recommend
+                    key={
+                      list
+                        .slice(0, 12)
+                        .map((x) => x.id)
+                        .join(",") + profile.analysis.profile.username
+                    }
+                    profile={profile}
+                    list={list}
+                    open={open}
                   />
                 )}
-                <span>@{displayHandle}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </nav>
-
-      {/* ================= HERO ================= */}
-      <main id="top">
-        <section className="hero">
-          <div className="hero-content">
-            <div className="hero-badge">
-              <span className="pulse-dot" />
-              Proof-of-Work Open-Source Contribution Engine
-            </div>
-
-            <h1 className="hero-title">
-              Ship meaningful{" "}
-              <span className="hero-gradient-text">open-source</span>{" "}
-              code faster.
-            </h1>
-
-            <p className="hero-subtitle">
-              Contribly audits your real GitHub commits and dependencies,
-              ranks high-signal open-source issues against your verified
-              proficiency, and maps exact repository files to edit.
-            </p>
-
-            <form className="search-shell" onSubmit={handleSubmit}>
-              <div className="search-input-wrap">
-                <span className="search-prefix">github.com/</span>
-                <input
-                  type="text"
-                  placeholder="enter-username"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  disabled={loading}
-                  aria-label="GitHub username"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="search-btn"
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    <span className="inline-spinner" />
-                    Scanning...
-                  </>
-                ) : (
-                  <>
-                    Analyze Profile
-                    <ArrowRightIcon size={16} />
-                  </>
+                {sort === "For you" && (
+                  <p>
+                    Ranked by similarity to saved and tracked issues, combined
+                    with fit or quality.
+                  </p>
                 )}
+                {busy && <div className="skeleton" />}
+                <div className="feed">
+                  {list.map((x) => (
+                    <Row key={x.id} x={x} a={a} />
+                  ))}
+                  {!list.length && (
+                    <div className="empty">
+                      <Inbox />
+                      <h3>
+                        {isSaved ? "No saved matches" : "No matching issues"}
+                      </h3>
+                      <p>
+                        {isSaved
+                          ? "Save issues with the bookmark icon."
+                          : "Try a different keyword or filter."}
+                      </p>
+                      <button
+                        className="btn"
+                        onClick={() => {
+                          nav("Discover");
+                          setFilter(clean);
+                          scopeSet("All issues");
+                          results(snapshot);
+                          sourceSet("Snapshot · 21 Dec 2026");
+                          next(0);
+                          order("Curated");
+                        }}
+                      >
+                        Browse snapshot
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {!isSaved && !!more && (
+                  <button
+                    className="btn"
+                    disabled={!!busy}
+                    onClick={() => refresh(filter, profile, more)}
+                  >
+                    Load more
+                  </button>
+                )}
+              </div>
+              <div className="desktop">
+                {focus && <Detail key={focus.id} x={focus} a={a} />}
+              </div>
+            </div>
+          ) : (
+            <Extra key={page} page={page} a={a}>
+              <Views page={page} a={a} />
+            </Extra>
+          )}
+        </article>
+      </main>
+      {modal && (
+        <Dialog close={() => pop("")}>
+          {modal === "command" ? (
+            <Palette a={a} paths={paths} />
+          ) : modal === "guide" ? (
+            <Guide a={a} />
+          ) : modal === "detail" ? (
+            <Detail x={selected} a={a} />
+          ) : modal === "profile" ? (
+            <form className="form" onSubmit={analyze}>
+              <Github />
+              <h2>Analyze GitHub profile</h2>
+              <p>
+                Use your public repositories and commits to rank live issues.
+                You can also analyze another public username.
+              </p>
+              <label>
+                GitHub username
+                <input
+                  required
+                  autoFocus
+                  value={name}
+                  onChange={(e) => type(e.target.value)}
+                  pattern="[a-zA-Z0-9-]{1,39}"
+                  placeholder="sahillshah"
+                />
+              </label>
+              <button className="primary" disabled={!!busy}>
+                Analyze and find issues <ArrowRight />
+              </button>
+              {auth.enabled && !auth.user && (
+                <a className="btn" href="/api/auth/login">
+                  Sign in with GitHub
+                </a>
+              )}
+              {profile && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => nav("Analytics")}
+                >
+                  See profile analysis
+                </button>
+              )}
+            </form>
+          ) : (
+            <form
+              className="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                pop("");
+                refresh(draft);
+              }}
+            >
+              <h2>Filter issues</h2>
+              {Object.entries({
+                language: ["All", ...languages],
+                level: ["All", "easy", "medium", "hard"],
+                scope: ["latest", "popular", "gsoc"],
+                experience: ["all", "beginner", "intermediate", "advanced"],
+              }).map(([k, values]) => (
+                <label key={k}>
+                  {k}
+                  <select
+                    value={draft[k]}
+                    onChange={(e) => edit({ ...draft, [k]: e.target.value })}
+                  >
+                    {values.map((v) => (
+                      <option value={v} key={v}>
+                        {{
+                          latest: "All GitHub",
+                          popular: "Big projects",
+                          gsoc: "GSoC shortlist",
+                        }[v] || v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <label>
+                Target organization or repository
+                <input
+                  value={draft.target}
+                  onChange={(e) => edit({ ...draft, target: e.target.value })}
+                  placeholder="vercel or vercel/next.js"
+                />
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.unassigned}
+                  onChange={() =>
+                    edit({ ...draft, unassigned: !draft.unassigned })
+                  }
+                />
+                Unassigned with no linked PR
+              </label>
+              <button className="primary" disabled={!!busy}>
+                Search GitHub
+              </button>
+              <p>
+                All languages uses {profile?.language || stack} for live search.
+                A target overrides the source.
+              </p>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  setFilter({
+                    ...filter,
+                    level: draft.level,
+                    language: source.startsWith("Snapshot")
+                      ? draft.language
+                      : filter.language,
+                  });
+                  pop("");
+                }}
+              >
+                Filter loaded issues by difficulty
+                {source.startsWith("Snapshot") ? " and language" : ""}
+              </button>
+              <button type="button" onClick={() => edit(clean)}>
+                Reset form
               </button>
             </form>
-
-            <div className="sample-bar">
-              <span>Quick try:</span>
-              {SAMPLE_USERS.map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  className="sample-chip"
-                  disabled={loading}
-                  onClick={() => analyzeProfile(sample)}
-                >
-                  @{sample}
-                </button>
-              ))}
-            </div>
-
-            {error && (
-              <div className="error-banner" role="alert">
-                <AlertTriangleIcon size={16} />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="hero-pillars">
-              <div className="pillar-item">
-                <div className="pillar-icon">
-                  <ShieldCheckIcon size={17} />
-                </div>
-                <div>
-                  <strong>Verified Skill Graph</strong>
-                  <span>
-                    Extracts real stack proficiency from commits &
-                    package.json, filtering out forks.
-                  </span>
-                </div>
-              </div>
-
-              <div className="pillar-item">
-                <div className="pillar-icon">
-                  <SparklesIcon size={17} />
-                </div>
-                <div>
-                  <strong>Zero-Noise Ranking</strong>
-                  <span>
-                    Filters bot spam and scores issues on quality, repo
-                    health, difficulty, and fit.
-                  </span>
-                </div>
-              </div>
-
-              <div className="pillar-item">
-                <div className="pillar-icon">
-                  <LayersIcon size={17} />
-                </div>
-                <div>
-                  <strong>Codebase Context</strong>
-                  <span>
-                    Pinpoints matching source files and auto-builds setup
-                    commands for your PR.
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ================= LOADING SKELETON ================= */}
-        {loading && (
-          <section className="skeleton-wrap">
-            <div className="section-container">
-              <div className="skeleton-card">
-                <div className="skeleton-line lg" />
-                <div className="skeleton-line md" />
-                <div className="skeleton-line sm" />
-              </div>
-              <div className="skeleton-grid">
-                <div className="skeleton-card">
-                  <div className="skeleton-line lg" />
-                  <div className="skeleton-line md" />
-                  <div className="skeleton-line md" />
-                  <div className="skeleton-line sm" />
-                </div>
-                <div className="skeleton-card">
-                  <div className="skeleton-line lg" />
-                  <div className="skeleton-line md" />
-                  <div className="skeleton-line md" />
-                  <div className="skeleton-line sm" />
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ================= PROFILE BENTO DASHBOARD ================= */}
-        {developer && !loading && (
-          <section className="dashboard-section" id="profile">
-            <div className="section-container">
-              <div className="section-top">
-                <div>
-                  <span className="eyebrow">
-                    <ShieldCheckIcon size={13} />
-                    DEVELOPER INTELLIGENCE
-                  </span>
-                  <h2 className="section-title">Proof-of-Work Profile</h2>
-                  <p className="section-desc">
-                    Computed from original repositories, dependency graphs,
-                    and recent commit diffs.
-                  </p>
-                </div>
-
-                <div className="header-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => analyzeProfile(displayHandle)}
-                  >
-                    <RefreshIcon size={14} />
-                    Refresh
-                  </button>
-                  {githubUrl && (
-                    <a
-                      href={githubUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn-secondary"
-                    >
-                      GitHub Profile
-                      <ArrowUpRightIcon size={14} />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => scrollToSection("issues")}
-                  >
-                    Explore Matched Issues
-                    <ArrowRightIcon size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* PROFILE BANNER */}
-              <div className="profile-banner">
-                <div className="profile-left">
-                  <div className="avatar-ring">
-                    {avatarUrl ? (
-                      <img
-                        className="profile-avatar"
-                        src={avatarUrl}
-                        alt={displayName}
-                      />
-                    ) : (
-                      <div className="profile-avatar-fallback">
-                        {(displayName || "D").charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="profile-meta-block">
-                    <div className="profile-name-row">
-                      <h3>{displayName}</h3>
-                      <span className="verified-pill">
-                        <ShieldCheckIcon size={12} />
-                        {formatLabel(
-                          depthSummary.contributionLevel || "active"
-                        )}{" "}
-                        Contributor
-                      </span>
-                    </div>
-
-                    <span className="profile-handle">@{displayHandle}</span>
-
-                    {bio && <p className="profile-bio">{bio}</p>}
-
-                    <div className="profile-submeta">
-                      {location && (
-                        <span>
-                          <MapPinIcon size={13} />
-                          {location}
-                        </span>
-                      )}
-                      {forksExcluded > 0 && (
-                        <span>
-                          <GitBranchIcon size={13} />
-                          {forksExcluded} forked repo
-                          {forksExcluded > 1 ? "s" : ""} filtered out
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="profile-kpi-strip">
-                  <div className="kpi-tile">
-                    <span className="kpi-value">{publicRepos}</span>
-                    <span className="kpi-label">Public Repos</span>
-                  </div>
-                  <div className="kpi-tile">
-                    <span className="kpi-value">{skills.length}</span>
-                    <span className="kpi-label">Skills</span>
-                  </div>
-                  <div className="kpi-tile">
-                    <span className="kpi-value">{totalStars}</span>
-                    <span className="kpi-label">Total Stars</span>
-                  </div>
-                  <div className="kpi-tile">
-                    <span className="kpi-value">{followers}</span>
-                    <span className="kpi-label">Followers</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* SKILL PROFICIENCY MATRIX + CONTRIBUTION DEPTH */}
-              <div className="bento-grid-2" id="skills">
-                <div className="bento-card">
-                  <div className="card-header">
-                    <div>
-                      <span className="card-kicker">SKILL PROFICIENCY</span>
-                      <h3 className="card-title">Verified Skill Matrix</h3>
-                    </div>
-                    <span className="pill-counter">{skillMatrix.length}</span>
-                  </div>
-
-                  {skillMatrix.length > 0 ? (
-                    <div className="proficiency-list">
-                      {skillMatrix.slice(0, 7).map((item, idx) => {
-                        const level = normalizeLevel(
-                          item.level || item.proficiency
-                        );
-                        const score = Math.min(
-                          100,
-                          Math.max(0, Number(item.score) || 0)
-                        );
-                        const reposCount = Number(item.repositoryCount) || 0;
-                        const commitsCount =
-                          Number(item.contributionCount) || 0;
-
-                        return (
-                          <div
-                            className="proficiency-row"
-                            key={`${item.skill}-${idx}`}
-                          >
-                            <div className="proficiency-header">
-                              <div className="proficiency-name-group">
-                                <span className="proficiency-skill-name">
-                                  {formatLabel(item.skill)}
-                                </span>
-                                <span className={`level-badge level-${level}`}>
-                                  {level}
-                                </span>
-                              </div>
-                              <span className="proficiency-score-mono">
-                                {score}/100
-                              </span>
-                            </div>
-
-                            <div className="meter-track">
-                              <div
-                                className={`meter-fill level-${level}`}
-                                style={{ width: `${score}%` }}
-                              />
-                            </div>
-
-                            <div className="proficiency-meta-line">
-                              <span>
-                                {reposCount} repo{reposCount === 1 ? "" : "s"}
-                              </span>
-                              {commitsCount > 0 && (
-                                <span>
-                                  {commitsCount} file-level commit signal
-                                  {commitsCount === 1 ? "" : "s"}
-                                </span>
-                              )}
-                              {item.confidence !== undefined && (
-                                <span>Confidence: {item.confidence}%</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="empty-panel">
-                      <p>
-                        No verified skill signals detected from public
-                        repositories yet.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* CONTRIBUTION DEPTH CARD */}
-                <div className="bento-card">
-                  <div className="card-header">
-                    <div>
-                      <span className="card-kicker">ACTIVITY SIGNALS</span>
-                      <h3 className="card-title">Contribution Depth</h3>
-                    </div>
-                    <span className="pill-counter">
-                      {formatLabel(depthSummary.contributionLevel || "early")}
-                    </span>
-                  </div>
-
-                  <div className="depth-hero">
-                    <div className="depth-score-box">
-                      <strong>
-                        {Number(depthSummary.contributionScore) || 0}
-                      </strong>
-                      <small>/ 100</small>
-                      <span>Composite engineering activity score</span>
-                    </div>
-                  </div>
-
-                  <div className="depth-stats-grid">
-                    <div className="depth-stat-card">
-                      <div className="depth-stat-top">
-                        <span>Commits Analyzed</span>
-                        <GitCommitIcon size={15} />
-                      </div>
-                      <strong>
-                        {Number(depthSummary.commitsAnalyzed) || 0}
-                      </strong>
-                    </div>
-
-                    <div className="depth-stat-card">
-                      <div className="depth-stat-top">
-                        <span>Pull Requests</span>
-                        <GitPullRequestIcon size={15} />
-                      </div>
-                      <strong>
-                        {Number(depthSummary.pullRequestsAnalyzed) || 0}
-                      </strong>
-                    </div>
-
-                    <div className="depth-stat-card">
-                      <div className="depth-stat-top">
-                        <span>Issues Authored</span>
-                        <MessageSquareIcon size={15} />
-                      </div>
-                      <strong>
-                        {Number(depthSummary.issuesAnalyzed) || 0}
-                      </strong>
-                    </div>
-
-                    <div className="depth-stat-card">
-                      <div className="depth-stat-top">
-                        <span>Active Repos</span>
-                        <FolderCodeIcon size={15} />
-                      </div>
-                      <strong>
-                        {Number(depthSummary.repositoriesWithContributions) ||
-                          0}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* LANGUAGES & TECHNOLOGIES */}
-              {(languages.length > 0 || technologies.length > 0) && (
-                <div className="bento-grid-equal">
-                  {languages.length > 0 && (
-                    <div className="bento-card">
-                      <div className="card-header">
-                        <div>
-                          <span className="card-kicker">CODE FOOTPRINT</span>
-                          <h3 className="card-title">Language Distribution</h3>
-                        </div>
-                        <span className="pill-counter">{languages.length}</span>
-                      </div>
-
-                      <div className="lang-stacked-bar">
-                        {languages.slice(0, 7).map((lang, idx) => {
-                          const pct = Number(lang.percentage) || 0;
-                          if (pct <= 0) return null;
-                          return (
-                            <div
-                              key={lang.language || lang.skill || idx}
-                              className="lang-segment"
-                              style={{
-                                width: `${pct}%`,
-                                backgroundColor:
-                                  LANGUAGE_COLORS[idx % LANGUAGE_COLORS.length],
-                              }}
-                              title={`${formatLabel(
-                                lang.language || lang.skill
-                              )}: ${pct}%`}
-                            />
-                          );
-                        })}
-                      </div>
-
-                      <div className="lang-legend">
-                        {languages.slice(0, 8).map((lang, idx) => (
-                          <div
-                            className="lang-legend-item"
-                            key={lang.language || lang.skill || idx}
-                          >
-                            <div className="lang-legend-left">
-                              <span
-                                className="lang-dot"
-                                style={{
-                                  backgroundColor:
-                                    LANGUAGE_COLORS[
-                                      idx % LANGUAGE_COLORS.length
-                                    ],
-                                }}
-                              />
-                              <span>
-                                {formatLabel(lang.language || lang.skill)}
-                              </span>
-                            </div>
-                            <strong>{lang.percentage ?? 0}%</strong>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="bento-card">
-                    <div className="card-header">
-                      <div>
-                        <span className="card-kicker">DEPENDENCY GRAPH</span>
-                        <h3 className="card-title">
-                          Frameworks & Tools Detected
-                        </h3>
-                      </div>
-                      <span className="pill-counter">
-                        {technologies.length || skills.length}
-                      </span>
-                    </div>
-
-                    {technologies.length > 0 || skills.length > 0 ? (
-                      <div className="tag-cloud">
-                        {(technologies.length > 0 ? technologies : skills).map(
-                          (tech, idx) => {
-                            const label =
-                              typeof tech === "string"
-                                ? tech
-                                : tech.name || tech.technology || tech.skill;
-                            return (
-                              <span
-                                className="tech-pill"
-                                key={`${label}-${idx}`}
-                              >
-                                {formatLabel(label)}
-                              </span>
-                            );
-                          }
-                        )}
-                      </div>
-                    ) : (
-                      <p className="section-desc">
-                        No package dependencies detected yet.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* REPOSITORIES */}
-              {repositories.length > 0 && (
-                <div className="repositories-section" id="repositories">
-                  <div className="section-top">
-                    <div>
-                      <span className="eyebrow">REPOSITORIES</span>
-                      <h2 className="section-title">Inspected Codebases</h2>
-                    </div>
-                    <span className="pill-counter">
-                      Showing {Math.min(repositories.length, 9)} of{" "}
-                      {repositories.length}
-                    </span>
-                  </div>
-
-                  <div className="repo-grid">
-                    {repositories.slice(0, 9).map((repo, idx) => (
-                      <div
-                        className="repo-card"
-                        key={repo.fullName || repo.name || idx}
-                      >
-                        <div>
-                          <div className="repo-card-top">
-                            <span className="repo-lang-badge">
-                              <FolderCodeIcon size={12} />
-                              {repo.language
-                                ? formatLabel(repo.language)
-                                : "Multi-stack"}
-                            </span>
-                            {repo.url && (
-                              <a
-                                href={repo.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="repo-link-icon"
-                                aria-label={`Open ${repo.name} on GitHub`}
-                              >
-                                <ArrowUpRightIcon size={16} />
-                              </a>
-                            )}
-                          </div>
-
-                          <h4 className="repo-title" style={{ marginTop: 14 }}>
-                            {repo.name || repo.fullName}
-                          </h4>
-
-                          {Array.isArray(repo.technologies) &&
-                            repo.technologies.length > 0 && (
-                              <div
-                                className="repo-tech-row"
-                                style={{ marginTop: 10 }}
-                              >
-                                {repo.technologies.slice(0, 4).map((tech) => (
-                                  <span className="repo-tech-mini" key={tech}>
-                                    {tech}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                        </div>
-
-                        <div className="repo-stats-row">
-                          <div className="repo-stats-left">
-                            <span>
-                              <StarIcon size={12} />
-                              {repo.stars ?? 0}
-                            </span>
-                            <span>
-                              <GitBranchIcon size={12} />
-                              {repo.forks ?? 0}
-                            </span>
-                          </div>
-                          <span>
-                            {repo.packageJsonFound
-                              ? "package.json parsed"
-                              : "metadata"}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* NEXT STEP CTA */}
-              <div className="cta-banner">
-                <div>
-                  <span className="eyebrow">READY TO CONTRIBUTE</span>
-                  <h3>Your skill graph is locked in.</h3>
-                  <p>
-                    Contribly will now match your verified proficiency levels
-                    against live GitHub issues and pinpoint the exact files to
-                    edit.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => scrollToSection("issues")}
-                >
-                  Find Matching Issues
-                  <ArrowRightIcon size={16} />
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ================= ISSUE DISCOVERY ================= */}
-        <Issues
-          skills={skills}
-          skillProficiency={skillProficiency}
-          defaultLanguage={primaryLanguage}
-        />
-      </main>
-
-      {/* ================= FOOTER ================= */}
-      <footer className="footer">
-        <div className="footer-container">
-          <div className="brand">
-            <span className="brand-mark">C</span>
-            <span>Contribly</span>
-          </div>
-          <p>
-            Proof-of-work open-source discovery & contribution intelligence.
-          </p>
-        </div>
-      </footer>
+          )}
+        </Dialog>
+      )}
     </div>
   );
 }
+createRoot(document.getElementById("root")).render(<Root />);
 
-export default App;
+if (!offline && import.meta.env.PROD && "serviceWorker" in navigator)
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
