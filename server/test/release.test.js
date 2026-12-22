@@ -12,16 +12,38 @@ test("dedup concurrent loads", async () => {
   const get = () => getOrSet("test", 15, async () => ++calls);
   assert.deepEqual(await Promise.all([get(), get(), get()]), [1, 1, 1]);
 });
-test("retry after rejected load", async () => {
-  await assert.rejects(
-    getOrSet("reject", 10, async () => {
-      throw Error("offline");
-    }),
-  );
-  assert.equal(await getOrSet("reject", 10, () => 44), 44);
+test("shared failures allow independent retries", async () => {
+  let calls = 0;
+  const fail = () => getOrSet("reject", 10, async () => {
+    calls++;
+    throw Error("offline");
+  });
+  await Promise.all([assert.rejects(fail(), /offline/), assert.rejects(fail(), /offline/)]);
+  assert.equal(calls, 1);
+  assert.deepEqual(await Promise.all([
+    getOrSet("reject", 10, () => 44),
+    getOrSet("other", 10, () => 2),
+  ]), [44, 2]);
 });
-test("zero difficulty is easiest", () =>
-  assert.equal(calculateDifficultyFit(0, "beginner"), 100));
+test("failed refresh preserves cached data", async () => {
+  await getOrSet("saved", 60, () => "old");
+  await assert.rejects(getOrSet("saved", 60, () => {
+    throw Error("offline");
+  }, true), /offline/);
+  assert.equal(await getOrSet("saved", 60, () => "unexpected"), "old");
+});
+test("difficulty accepts numeric strings and defaults invalid scores to neutral", () => {
+  for (const [level, expected] of Object.entries({
+    beginner: 100, intermediate: 25, advanced: 25, all: 69,
+  })) {
+    assert.equal(calculateDifficultyFit(0, level), expected);
+    assert.equal(calculateDifficultyFit("0", level), expected);
+  }
+  assert.equal(calculateDifficultyFit(" 35 ", "beginner"), 65);
+  for (const value of [undefined, null, "", " ", "invalid", NaN, Infinity]) {
+    assert.equal(calculateDifficultyFit(value, "beginner"), 50);
+  }
+});
 test("unmatched skills limit score", () =>
   assert.equal(
     rank({ score: 0, detectedSkills: ["js"] }, 100, 100, 100, true).score,
@@ -57,12 +79,14 @@ test("check availability distinguishes claims from assignment", () => {
   );
   assert.equal(assess({ state: "open" }, null, null, null).pr, null);
 });
-function stub(t) {
-  let followers = 1;
+const fork = { name: "fork", fork: true, language: "Python" };
+function stub(t, repositories = [fork]) {
+  let calls = 0;
   t.mock.method(githubApi, "get", async (path, opt) => {
-    if (path === "/users/demo") return { data: { login: "demo", followers } };
+    if (/^\/users\/(demo|alice|mixed|forks)$/.test(path))
+      return { data: { login: path.split("/")[2], followers: ++calls } };
     if (path.endsWith("/repos"))
-      return { data: [{ name: "fork", fork: true, language: "Python" }] };
+      return { data: repositories };
     if (path === "/search/issues") {
       const items = opt.params.q.includes("author:")
         ? []
@@ -99,20 +123,36 @@ function stub(t) {
     if (path.includes("/contents/")) return { data: {} };
     throw Error("Unexpected path " + path);
   });
-  return () => followers++;
+  return () => calls;
 }
 test("fork-only accounts receive no language credit", async (t) => {
   stub(t);
-  const a = await analyzeGitHubProfile("demo", { forceRefresh: true });
+  const a = await analyzeGitHubProfile("forks", { forceRefresh: true });
   assert.equal(a.repositories.analyzed, 0);
-  assert.ok(!a.skills.includes("python"));
+  assert.equal(a.repositories.forksExcluded, 1);
+  for (const key of ["skills", "skillConfidence", "skillProficiency", "languageAnalysis", "repositoryAnalysis"]) {
+    assert.deepEqual(a[key], []);
+  }
 });
-test("forced refresh updates the next cached profile", async (t) => {
-  const inc = stub(t);
-  await analyzeGitHubProfile("demo", { forceRefresh: true });
-  inc();
-  await analyzeGitHubProfile("demo", { forceRefresh: true });
-  assert.equal((await analyzeGitHubProfile("demo")).profile.followers, 2);
+test("original repositories still contribute alongside forks", async (t) => {
+  stub(t, [fork, {
+    name: "original", full_name: "mixed/original", owner: { login: "mixed" },
+    fork: false, language: "Go",
+  }]);
+  const result = await analyzeGitHubProfile("mixed", { forceRefresh: true });
+  assert.deepEqual(result.skills, ["go"]);
+  assert.equal(result.repositories.analyzed, 1);
+  assert.equal(result.repositories.forksExcluded, 1);
+});
+test("concurrent profile misses and refreshes each fetch once and update the cache", async (t) => {
+  const calls = stub(t);
+  const read = (forceRefresh = false) => analyzeGitHubProfile("alice", { forceRefresh });
+  const first = await Promise.all([read(), read()]);
+  assert.deepEqual(first.map(r => r.profile.followers), [1, 1]);
+  const next = await Promise.all([read(true), read(true), read()]);
+  assert.deepEqual(next.map(r => r.profile.followers), [2, 2, 2]);
+  assert.equal((await read()).profile.followers, 2);
+  assert.equal(calls(), 2);
 });
 test("Express profile, discovery, availability, PR status and auth rejection", async (t) => {
   stub(t);

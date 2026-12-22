@@ -144,7 +144,10 @@ const shouldFilterIssue = (issue) => {
 ========================================================= */
 
 const calculateDifficultyFit = (difficultyScore, experienceLevel = "all") => {
-  const safeDiff = Math.max(0, Math.min(100, Number.isFinite(difficultyScore) ? difficultyScore : 50));
+  const score = typeof difficultyScore === "string" && difficultyScore.trim()
+    ? Number(difficultyScore)
+    : difficultyScore;
+  const safeDiff = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 50;
 
   if (experienceLevel === "beginner") {
     return Math.round(100 - safeDiff);
