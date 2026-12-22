@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: contribly
+    runtime: node
+    buildCommand: npm run setup
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: APP_ORIGIN
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false

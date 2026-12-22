@@ -1,8 +1,8 @@
 const { githubApi, runWithConcurrency } = require("./githubClient");
 
-const MAX_REPOSITORIES_TO_ANALYZE = 5;
+const MAX_REPOSITORIES_TO_ANALYZE = process.env.GITHUB_TOKEN ? 5 : 2;
 const MAX_COMMITS_PER_REPOSITORY = 30;
-const MAX_COMMIT_DETAILS_PER_REPO = 8; // Sample recent commits for file-level evidence
+const MAX_COMMIT_DETAILS_PER_REPO = process.env.GITHUB_TOKEN ? 8 : 2; // Sample recent commits for file-level evidence
 const MAX_PULL_REQUESTS = 30;
 const MAX_ISSUES = 30;
 const CONCURRENCY_LIMIT = 5;

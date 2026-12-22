@@ -1,20 +1,4 @@
-const axios = require("axios");
-
-const githubApi = axios.create({
-  baseURL: "https://api.github.com",
-  headers: {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "Contribly",
-    ...(process.env.GITHUB_TOKEN
-      ? {
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-        }
-      : {}),
-  },
-});
-
-
+const {githubApi}=require("./githubClient")
 /* =========================================================
    REPOSITORY URL
 ========================================================= */
@@ -33,7 +17,7 @@ const parseRepository = (repositoryUrl = "") => {
 
     const parts = cleanUrl.split("/");
 
-    if (parts.length < 2) {
+    if (parts.length !== 2 || !/^[a-zA-Z0-9-]{1,39}$/.test(parts[0]) || !/^[a-zA-Z0-9_.-]{1,100}$/.test(parts[1]) || ['.','..'].includes(parts[1])) {
       return null;
     }
 

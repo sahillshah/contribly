@@ -1,0 +1,368 @@
+.shell {
+  --bg: #f7f8fc;
+  --paper: #fff;
+  --line: #e3e6f0;
+  --txt: #171933;
+  --muted: #626980;
+  --soft: #f0f2f9;
+  --accent: #5542c8;
+  --hot: #6850e7;
+  --peach: #f3f1ff;
+  --neutral: #282150;
+  --side: 218px;
+}
+.shell.dark {
+  --bg: #10111a;
+  --paper: #191c2b;
+  --line: #303449;
+  --txt: #f6f6ff;
+  --muted: #b3b6cd;
+  --soft: #22263a;
+  --accent: #b3aaff;
+  --hot: #8979ff;
+  --peach: #282547;
+  --neutral: #f3f3ff;
+}
+aside {
+  background: var(--paper);
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+  padding: 0 13px 12px;
+}
+aside .brand,
+aside .brand:hover,
+aside .account,
+aside .account span,
+aside button:hover {
+  color: var(--txt);
+}
+aside .brand {
+  height: 66px;
+  margin-bottom: 12px;
+}
+aside button svg,
+aside .account small,
+aside .navgroup small {
+  color: var(--muted);
+}
+aside button.selected,
+aside .selected svg,
+aside button:hover {
+  background: var(--peach);
+  color: var(--accent);
+}
+aside button {
+  height: 36px;
+  margin-bottom: 2px;
+}
+aside button em,
+aside .avatar {
+  background: var(--soft);
+  color: var(--accent);
+}
+aside footer {
+  border-color: var(--line);
+}
+.navgroup + .navgroup {
+  margin-top: 18px;
+}
+header {
+  height: 64px;
+}
+article {
+  padding-top: 24px;
+  width: 94%;
+}
+.sky {
+  background: #191c52;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 32px;
+  gap: 5px;
+  min-height: 176px;
+  margin-bottom: 24px;
+  color: white;
+}
+.sky canvas,
+.sky:after {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 74%;
+  height: 100%;
+  object-fit: fill;
+  z-index: -2;
+}
+.sky:after {
+  content: "";
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    #191c52 0%,
+    #191c52 26%,
+    #191c52ca 37%,
+    transparent 67%
+  );
+  z-index: -1;
+}
+.sky h1 {
+  font-size: clamp(29px, 2.6vw, 40px);
+  letter-spacing: -0.055em;
+}
+.sky p {
+  color: #dedffa;
+  font-size: 14px;
+}
+.sky .primary {
+  background: #fff;
+  color: #231f4b;
+  margin-top: 12px;
+  min-height: 36px;
+}
+.sky .primary:hover {
+  background: #f1efff;
+}
+.sky .tour {
+  font-size: 13px;
+  gap: 5px;
+  color: #efefff;
+  margin: 12px 0 0 8px;
+}
+.sky .actions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pad > .actions .primary,
+.primary:hover {
+  background: #624ae1;
+  color: #fff;
+}
+.pad > .actions .primary:hover {
+  background: #4834c4;
+}
+progress::-webkit-progress-value {
+  background: var(--hot);
+}
+.tabs button.active {
+  color: var(--accent);
+  border-color: var(--hot);
+}
+.issue.sel {
+  border-color: #9987ff;
+  box-shadow: inset 3px 0 #745aff;
+}
+.issue:hover {
+  border-color: #ae9df8;
+  transform: translateY(-1px);
+}
+.issue,
+.detail,
+.panel,
+.stats > div {
+  box-shadow: 0 2px 5px #23214a05;
+}
+.issue {
+  transition:
+    transform 0.18s,
+    border-color 0.18s;
+}
+.split {
+  gap: 20px;
+  grid-template-columns: minmax(0, 1.42fr) minmax(362px, 1fr);
+}
+.feed .open {
+  padding: 16px;
+}
+.feed .open strong {
+  font-size: 16px;
+  letter-spacing: -0.027em;
+}
+.pad > .meta {
+  padding-right: 32px;
+}
+.detail .pad {
+  padding-top: 22px;
+}
+.scorebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  background: var(--bg);
+}
+.scorebar strong {
+  display: block;
+  font-size: 13px;
+}
+.scorebar small {
+  display: block;
+  margin-top: 2px;
+}
+.dial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: conic-gradient(var(--hot) var(--s), var(--line) 0);
+}
+.dial b {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+  background: var(--paper);
+  font-size: 14px;
+}
+.quick {
+  padding: 34px 25px;
+  display: grid;
+  gap: 6px;
+}
+.quick input {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.quick button {
+  justify-content: flex-start;
+  min-height: 35px;
+  padding: 3px 12px;
+  border-radius: 7px;
+}
+.quick button.active {
+  background: var(--peach);
+  color: var(--accent);
+}
+.signal {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  display: grid;
+  gap: 8px;
+}
+.signal a,
+.reference {
+  color: var(--accent);
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.signal .metric {
+  margin: 0;
+}
+.gauge {
+  height: 5px;
+  border-radius: 5px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.gauge i {
+  display: block;
+  height: 100%;
+  background: var(--hot);
+}
+.skeleton {
+  background: linear-gradient(
+    105deg,
+    var(--soft) 35%,
+    var(--line) 50%,
+    var(--soft) 65%
+  );
+  background-size: 200% 100%;
+  animation: sweep 1.3s linear infinite;
+  height: 70px;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+@keyframes sweep {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.3;
+    transform: translateY(4px);
+  }
+}
+.panel,
+.detail,
+.sky {
+  animation: enter 0.22s ease-out;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1050px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .sky {
+    min-height: 195px;
+    padding: 18px;
+    gap: 4px;
+  }
+  .sky p {
+    max-width: 180px;
+    font-size: 13px;
+  }
+  .sky canvas {
+    width: 108%;
+    right: -5%;
+  }
+  .sky:after {
+    background: linear-gradient(
+      90deg,
+      #191c52 0%,
+      #191c52bd 39%,
+      transparent 92%
+    );
+  }
+  .sky .tour {
+    margin-left: 0;
+  }
+  .sky .actions {
+    gap: 8px;
+  }
+  .sky .primary {
+    padding: 0 10px;
+  }
+  .feed .open {
+    padding: 14px 10px;
+  }
+  .feed .open strong {
+    font-size: 14px;
+  }
+  .tabs {
+    overflow: auto;
+    gap: 12px;
+  }
+  .tabs button {
+    flex: none;
+  }
+  .sky .actions .tour {
+    font-size: 12px;
+  }
+  .panel .inline {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

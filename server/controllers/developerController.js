@@ -56,10 +56,10 @@ const analyzeGitHubDeveloper = async (req, res) => {
     const rawUsername = req.params.username;
     const forceRefresh = req.query.refresh === "true";
 
-    if (!rawUsername || !rawUsername.trim()) {
+    if (!rawUsername || !/^[a-zA-Z0-9-]{1,39}$/.test(rawUsername.trim())) {
       return res.status(400).json({
         success: false,
-        message: "GitHub username is required",
+        message: "Enter a valid GitHub username",
       });
     }
 
@@ -100,7 +100,7 @@ const analyzeGitHubDeveloper = async (req, res) => {
     // Save to MongoDB without breaking the live analysis response if schema/DB hiccups
     let developer = developerData;
     try {
-      developer = await Developer.findOneAndUpdate(
+      if (Developer.db.readyState === 1) developer = await Developer.findOneAndUpdate(
         { githubUsername: normalizedHandle },
         developerData,
         {

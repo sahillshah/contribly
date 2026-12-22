@@ -1,0 +1,1 @@
+{"name":"contribly-open","displayName":"Open in Contribly","publisher":"contribly-local","version":"1.0.0","engines":{"vscode":"^1.90.0"},"main":"./extension.js","contributes":{"commands":[{"command":"contribly.open","title":"Contribly: Open GitHub issue or repository"}]}}
