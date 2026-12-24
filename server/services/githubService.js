@@ -282,6 +282,7 @@ const runIssueSearchQuery = async ({ query, page, perPage, sort = "updated" }) =
     });
 
     return {
+      fetchedAt: new Date().toISOString(),
       totalCount: response.data.total_count || 0,
       items: response.data.items || [],
     };
@@ -329,7 +330,7 @@ const searchIssues = async ({
     noLinkedPr,
   });
 
-  const defaultSort = safeExp === "advanced" ? "reactions" : "updated";
+  const defaultSort = safeMode !== "latest" && safeExp === "advanced" ? "reactions" : "updated";
 
   let searchPayload = { totalCount: 0, items: [] };
   let hasMore = false;
@@ -437,7 +438,7 @@ const searchIssues = async ({
       query,
       page: safePage,
       perPage: safePerPage,
-      sort: "reactions",
+      sort: "updated",
     });
     hasMore = safePage * safePerPage < Math.min(searchPayload.totalCount, 100);
   }
@@ -542,9 +543,14 @@ const searchIssues = async ({
     };
   });
 
-  enrichedIssues.sort((a, b) => b.contributionScore - a.contributionScore);
+  enrichedIssues.sort((a, b) =>
+    activeScope === "latest"
+      ? Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.contributionScore - a.contributionScore
+      : b.contributionScore - a.contributionScore
+  );
 
   return {
+    fetchedAt: searchPayload.fetchedAt || null,
     totalCount: searchPayload.totalCount,
     filteredCount: enrichedIssues.length,
     page: safePage,

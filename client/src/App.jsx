@@ -1,6 +1,6 @@
 import { Recommend } from "./Recommend";
 import { useCloud } from "./cloud";
-import { personal } from "./ranking";
+import { personal, ageDays } from "./ranking";
 import { offline } from "./preview";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -119,6 +119,7 @@ function matchesIssue(x, query) {
     x.level,
     "#" + x.num,
     ...(x.labels || []),
+    ...(x.skillMatch?.detectedSkills || x.skills || []),
   ]
     .join(" ")
     .toLowerCase()
@@ -187,7 +188,7 @@ function Root() {
       });
     api("studio/capabilities")
       .then(caps)
-      .catch(() => set("API unavailable. Viewing the built-in snapshot."));
+      .catch(() => set("Some server features are unavailable."));
   }, []);
   return auth ? (
     <App
@@ -230,6 +231,11 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     [more, next] = useState(0),
     [target, locate] = useState({ repo: "", path: "" }),
     [stack, stackSet] = useState("TypeScript"),
+    [auto, setAuto] = useState(() => !offline && stored("discovery-auto", true)),
+    [checking, setChecking] = useState(false),
+    [notice, setNotice] = useState(""),
+    [pendingFeed, offer] = useState(null),
+    [age, setAge] = useState(0),
     [savedScope, setSavedScope] = useState("All"),
     [scope, scopeSet] = useState("All issues");
   useEffect(() => {
@@ -244,6 +250,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       .get("issue")
       ?.match(/^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/(\d+)\/?$/);
     if (link && !link[1].includes("..")) {
+      deepLink.current = true;
       wait("Loading GitHub issue…");
       api("signals/open/" + link[1] + "/" + link[2])
         .then((x) => {
@@ -335,9 +342,49 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     menu(false);
     pop("profile");
   }
-  async function refresh(f = filter, person = profile, n = 1) {
-    wait("Fetching issues from GitHub…");
-    err("");
+  const generation = useRef(0);
+  const lastAttempt = useRef(0);
+  const interacted = useRef(Boolean(initialQuery));
+  const deepLink = useRef(false);
+  useEffect(() => {
+    if (!auto || offline || page !== "Discover" || deepLink.current || pendingFeed || busy || modal) return;
+    function check() {
+      if (document.hidden || !navigator.onLine || Date.now() - lastAttempt.current < 600000) return;
+      refresh(filter, profile, 1, "background");
+    }
+    check();
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [auto, page, pendingFeed, busy, modal, filter, profile, stack]);
+  function invalidate() {
+    generation.current++;
+    setChecking(false);
+    setNotice("");
+    offer(null);
+  }
+  function toggleAuto() {
+    if (auto && (checking || pendingFeed)) invalidate();
+    lastAttempt.current = 0;
+    try { localStorage.setItem("discovery-auto", JSON.stringify(!auto)); } catch {}
+    setAuto(!auto);
+  }
+  async function refresh(f = filter, person = profile, n = 1, mode = "search") {
+    const background = mode === "background";
+    invalidate();
+    const id = generation.current;
+    lastAttempt.current = Date.now();
+    if (background) setChecking(true);
+    else {
+      deepLink.current = false;
+      wait("Fetching issues from GitHub…");
+      err("");
+    }
     try {
       const language =
         f.language === "All" ? person?.language || stack : f.language;
@@ -354,6 +401,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         perPage: 15,
       });
       const data = await api("github/issues?" + params);
+      if (id !== generation.current) return;
       const incoming = data.issues.map((x) => ({
         ...normalize(
           x,
@@ -363,21 +411,45 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         guest: !person,
         matchedFor: person?.analysis?.profile?.username,
       }));
-      results(
-        n === 1
-          ? incoming
-          : [...new Map([...feed, ...incoming].map((x) => [x.id, x])).values()],
-      );
-      next(data.hasMore ? n + 1 : 0);
-      if (n === 1) {
-        select(null);
-        sourceSet("GitHub · " + (f.target || language));
-        order(person ? "Best fit" : "Quality");
-        setFilter(f);
-        search("");
-        scopeSet("All issues");
+      if ((background || mode === "manual") && !incoming.length) {
+        setNotice("No new results. Keeping the current list.");
+        return;
       }
+      const stamp = Date.parse(data.fetchedAt);
+      const label = "GitHub · " + (f.target || language) +
+        (Number.isFinite(stamp) ? " · " + new Date(stamp).toLocaleString([], {
+          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+        }) : "");
+      const apply = () => {
+        results((old) => n === 1 ? incoming :
+          [...new Map([...old, ...incoming].map((x) => [x.id, x])).values()]);
+        next(data.hasMore ? n + 1 : 0);
+        if (n === 1) {
+          sourceSet(label);
+          if (mode === "search") {
+            select(null);
+            order(person ? "Best fit" : f.scope === "latest" ? "Newest" : "Quality");
+            setFilter(f);
+            search("");
+            setAge(0);
+            scopeSet("All issues");
+          } else {
+            order((old) => old === "Curated" ? "Newest" : old);
+          }
+        }
+        offer(null);
+      };
+      if (background && (interacted.current || feed !== snapshot || document.hidden)) {
+        const changed = incoming.some((x, i) =>
+          x.id !== feed[i]?.id || x.updatedAt !== feed[i]?.updatedAt ||
+          x.isUnassigned !== feed[i]?.isUnassigned || x.score !== feed[i]?.score);
+        if (changed || incoming.length < Math.min(15, feed.length) || feed === snapshot)
+          offer({ apply, label });
+        else sourceSet(label);
+      } else apply();
       write((old) => {
+        // Background reads must not turn a clean workspace into local edits.
+        if (background && !old.watches.length) return old;
         const found = incoming.filter(
           (x) =>
             !old.seen.includes(x.id) &&
@@ -388,6 +460,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 .includes(w.toLowerCase()),
             ),
         );
+        if (background && !found.length) return old;
         return {
           ...old,
           seen: [...new Set([...incoming.map((x) => x.id), ...old.seen])].slice(
@@ -398,15 +471,21 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         };
       });
     } catch (e) {
-      err(e.message + " Previous results retained.");
+      if (id !== generation.current) return;
+      if (background) setNotice("GitHub unavailable. Keeping the current list.");
+      else err(e.message + " Previous results retained.");
     } finally {
-      wait("");
+      if (id === generation.current) {
+        if (background) setChecking(false);
+        else wait("");
+      }
     }
   }
   async function analyze(e) {
     e.preventDefault();
     pop("");
     nav("Discover");
+    invalidate();
     wait("Analyzing public GitHub activity…");
     try {
       const { analysis: a } = await api(
@@ -489,6 +568,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         x.lang === filter.language) &&
       (!isSaved || savedScope === "All" ||
         (savedScope === "Tracked" ? Boolean(db.board[x.id]) : !db.board[x.id])) &&
+      (isSaved || !age || (ageDays(x) ?? Infinity) < age) &&
       matchesIssue(x, query),
   );
   const examples = Object.values({
@@ -641,7 +721,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
               onFocus={() => {
                 if (!["Discover", "Saved"].includes(page)) nav("Discover");
               }}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => { interacted.current = true; search(e.target.value); }}
             />
             {query ? (
               <button aria-label="Clear search" onClick={() => search("")}>
@@ -669,7 +749,9 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             {db.alerts.length > 0 && <i />}
           </button>
         </header>
-        <article data-view={page}>
+        <article data-view={page}
+          onPointerDownCapture={() => { interacted.current = true; }}
+          onKeyDownCapture={() => { interacted.current = true; }}>
           {page === "Discover" ? (
             <section className="sky">
               <Landscape dark={dark} />
@@ -813,6 +895,15 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                       {filter.level !== "All" ? " · " + filter.level : ""}
                     </button>
                   )}
+                  {!isSaved && (
+                    <select title="Filter loaded issues by update date" aria-label="Last updated" className="btn age-filter" value={age}
+                      onChange={(e) => setAge(Number(e.target.value))}>
+                      <option value={0}>Any time</option>
+                      <option value={7}>Past week</option>
+                      <option value={30}>Past 30 days</option>
+                      <option value={90}>Past 90 days</option>
+                    </select>
+                  )}
                   <label className="btn chooser">
                     <ArrowDownWideNarrow />
                     {sort}
@@ -840,13 +931,23 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                     <button
                       className="btn live"
                       disabled={!!busy}
-                      onClick={() => refresh()}
+                      onClick={() => refresh(filter, profile, 1, "manual")}
                     >
                       <RefreshCw />
                       Refresh
                     </button>
                   )}
                 </div>
+                {!isSaved && !offline && (
+                  <div className="sync-strip">
+                    <label><input type="checkbox" checked={auto} disabled={!!busy}
+                      onChange={toggleAuto} /> Auto · 10 min</label>
+                    {pendingFeed ? (
+                      <button title={pendingFeed.label} disabled={!!busy}
+                        onClick={pendingFeed.apply}>Show refreshed first page</button>
+                    ) : <span aria-live="polite">{checking ? "Checking GitHub…" : notice}</span>}
+                  </div>
+                )}
                 <div className="listhead">
                   <b aria-live="polite">{list.length} {list.length === 1 ? "issue" : "issues"}</b>
                   <span>{isSaved ? "Bookmarks" : source}</span>
@@ -867,8 +968,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 )}
                 {sort === "For you" && (
                   <p>
-                    Ranked by similarity to saved and tracked issues, combined
-                    with fit or quality.
+                    Based on fit or quality and similarity to saved or tracked issues. Updates older than 30 days rank lower.
                   </p>
                 )}
                 {busy && <div className="skeleton" />}
@@ -897,6 +997,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                           nav("Discover");
                           setFilter(clean);
                           scopeSet("All issues");
+                          setAge(0);
+                          invalidate();
                           results(snapshot);
                           sourceSet("Snapshot · 21 Dec 2026");
                           next(0);

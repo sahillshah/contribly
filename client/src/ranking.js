@@ -20,16 +20,25 @@ function similarity(x, y) {
     Math.sqrt(left.size * right.size || 1)
   );
 }
+export function ageDays(x, now = Date.now()) {
+  const updated = Date.parse(x.updatedAt);
+  return Number.isFinite(updated) ? Math.max(0, Math.floor((now - updated) / 86400000)) : null;
+}
+
 export function personal(x, examples) {
   const nearest = examples
     .filter((y) => x.id !== y.id)
     .map((y) => similarity(x, y))
     .sort((a, b) => b - a)
     .slice(0, 3);
-  return (
-    (nearest.reduce((a, b) => a + b, 0) / Math.max(1, nearest.length)) * 60 +
-    (x.score || x.quality?.score || 0) * 0.4
-  );
+  const overlap = nearest.reduce((a, b) => a + b, 0) / Math.max(1, nearest.length);
+  // Guest search has no developer skills. Keep real zero-fit scores for analyzed profiles.
+  const fit = x.guest || x.snapshot ? x.quality?.score : x.score;
+  const days = ageDays(x);
+  const penalty = days >= 90 ? 15 : days >= 30 ? 7 : 0;
+  const score = (fit ?? x.quality?.score ?? 0) * .65 + overlap * 35 - penalty;
+  const cap = x.matchedFor && !x.guest && x.ranking?.reason ? (fit ?? 100) : 100;
+  return Math.max(0, Math.min(score, cap));
 }
 export function forecast(x, board) {
   const matches = Object.values(board)

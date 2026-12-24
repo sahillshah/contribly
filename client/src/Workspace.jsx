@@ -117,7 +117,7 @@ export function CheckIssue({ item: x }) {
   return (
     <>
       <button className="outline" disabled={busy} onClick={check}>
-        {busy ? "Checking…" : "Check availability on GitHub"}
+        {busy ? "Checking…" : "Check availability & interest"}
       </button>
       {error && <p>{error}</p>}
       {status && (
@@ -133,8 +133,7 @@ export function CheckIssue({ item: x }) {
           </label>
           <p>Assignees · {status.assignees.join(", ") || "None"}</p>
           <p>
-            Possible competitors · {status.people ?? "Unknown"} distinct
-            commenters
+            Possible interest · {status.people ?? "Unknown"} distinct commenters
           </p>
           <p>Assignment · {status.assignment}</p>
           <p>Possible assignment requests · {status.claims ?? "Unknown"}</p>
