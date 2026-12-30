@@ -1,4 +1,4 @@
-import { forecast } from "./ranking";
+import { ageDays, forecast } from "./ranking";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Atom,
@@ -114,11 +114,13 @@ export function Level({ x }) {
     </span>
   );
 }
-export function Row({ x, a }) {
+export function Row({ x, a, index }) {
   const active = a.focus?.id === x.id;
+  const days = ageDays(x);
   return (
     <div className={"issue " + (active ? "sel" : "")}>
       <button className="open" onClick={() => a.open(x)}>
+        {index !== undefined && <span aria-hidden="true" className="serial">{String(index+1).padStart(2,"0")}</span>}
         <Mark repo={x.repo} />
         <div className="words">
           <div className="meta">
@@ -150,6 +152,8 @@ export function Row({ x, a }) {
               <MessageSquare />
               {x.comments}
             </span>
+            {days >= 30 && <span className="quiet">{days}d since update</span>}
+            {a.board[x.id] && <span className="tracked"><GitPullRequest />{a.board[x.id].stage}</span>}
             {a.profile && !x.snapshot && !x.guest && (
               <span>{x.score}/100 fit</span>
             )}
@@ -157,6 +161,7 @@ export function Row({ x, a }) {
         </div>
       </button>
       <button
+        aria-pressed={!!a.saved[x.id]}
         aria-label={a.saved[x.id] ? "Unsave issue" : "Save issue"}
         className={"bookmark icon " + (a.saved[x.id] ? "lit" : "")}
         onClick={() => a.save(x)}
@@ -192,6 +197,7 @@ export function Detail({ x, a }) {
     [ctx, setCtx] = useState(null),
     [busy, wait] = useState(""),
     [error, err] = useState(""),
+    [includeFiles, setIncludeFiles] = useState(false),
     [question, ask] = useState(""),
     [answer, reply] = useState("");
   const estimate = forecast(x, a.board);
@@ -258,6 +264,7 @@ export function Detail({ x, a }) {
         <div className="tabs">
           {["Overview", "Insights", "Files", "Plan", "Assistant"].map((t) => (
             <button
+              aria-pressed={tab === t}
               className={tab === t ? "active" : ""}
               key={t}
               onClick={() => {
@@ -295,12 +302,29 @@ export function Detail({ x, a }) {
                 </div>
               </div>
             )}
+            {!x.snapshot && !x.guest && x.matchedFor && (
+              <div className="match-evidence">
+                <strong>Fit for @{x.matchedFor}</strong>
+                <p>Skill overlap · {x.skillMatch?.matchedSkills?.join(", ") || "None detected"}</p>
+                {x.ranking?.reason && <p>{x.ranking.reason}</p>}
+              </div>
+            )}
+            {ageDays(x) >= 30 && <p>Last updated {ageDays(x)} days ago. Confirm the issue is still open before starting.</p>}
             <CheckIssue item={x} />
+            <button className="reply-link" onClick={() => { set("Insights"); err(""); }}>
+              Maintainer response times <ArrowRight />
+            </button>
             <h4>About this issue</h4>
             <p className="description">
-              {x.description?.slice(0, 1400) ||
-                "Read the full issue on GitHub."}
+              {x.description?.slice(0, 1400) || "Read the full issue on GitHub."}
             </p>
+            {x.description?.length > 1400 && (
+              <details className="read-more">
+                <summary>Read remaining description</summary>
+                <p className="description">{x.description.slice(1400)}</p>
+                <a href={x.url} target="_blank" rel="noopener noreferrer">Full issue on GitHub ↗</a>
+              </details>
+            )}
             <h4>Stack signals</h4>
             <div className="tags">
               {skills.map((s) => (
@@ -317,7 +341,7 @@ export function Detail({ x, a }) {
               </p>
             ) : (
               <>
-                <p>{x.ranking?.reason || x.scoreExplanation?.summary}</p>
+                <p>{x.scoreExplanation?.summary}</p>
                 {[
                   ...(x.scoreExplanation?.reasons || []),
                   ...(x.scoreExplanation?.warnings || []),
@@ -465,6 +489,7 @@ export function Detail({ x, a }) {
                     reply(
                       await api(a.cap.askPath, {
                         question,
+                        ...(includeFiles ? { mode: "repository", repository: x.repo, title: x.title } : {}),
                         context: [x.repo, x.title, x.description, ctx?.summary]
                           .join("\n")
                           .slice(0, 6500),
@@ -480,6 +505,11 @@ export function Detail({ x, a }) {
                   onChange={(e) => ask(e.target.value)}
                   placeholder="How can I reproduce this?"
                 />
+                <label className="assistant-opt">
+                  <input type="checkbox" checked={includeFiles} disabled={!!busy}
+                    onChange={e => setIncludeFiles(e.target.checked)} />
+                  Send up to 3 public file excerpts from {x.repo} to {a.cap.provider}
+                </label>
                 <button className="primary" disabled={!!busy}>
                   Ask
                 </button>
@@ -517,7 +547,47 @@ export function Detail({ x, a }) {
                 </button>
               </>
             )}
-            <p className="description">{answer}</p>
+            {typeof answer === "string" ? <p className="description">{answer}</p> : (
+              <section className="assistant-result" aria-live="polite">
+                <strong>{answer.sources.length ? "Files sent to the assistant" : "Issue only · No file excerpts available"}</strong>
+                {answer.sources.map(s => (
+                  <details key={s.id}>
+                    <summary>[{s.id}] {s.kind && s.kind + " · "}{s.path} · L{s.start}–{s.end}</summary>
+                    <pre>{s.excerpt}</pre>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer">View lines on GitHub ↗</a>
+                  </details>
+                ))}
+                {answer.answer && <p className="description">{answer.answer}</p>}
+                {answer.findings?.length > 0 && <>
+                  <h4>What the excerpts show</h4>
+                  {answer.findings.map((f,i) => (
+                    <div className="assistant-finding" key={i}>
+                      <p>{f.claim}</p>
+                      <code>{f.quote}</code>
+                      <a href={answer.sources.find(s => s.id === f.id)?.url}
+                        target="_blank" rel="noopener noreferrer">[{f.id}] Check source ↗</a>
+                    </div>
+                  ))}
+                </>}
+                {[[answer.steps, "Suggested steps"], [answer.tests, "Tests to try"]].map(([items, heading]) =>
+                  items?.length > 0 && <div key={heading}>
+                    <h4>{heading}</h4>
+                    <ol>{items.map((item,i) => {
+                      const ref = items === answer.tests && answer.testEvidence?.[i];
+                      const source = ref && answer.sources.find(s => s.id === ref.id);
+                      return <li key={i}>{item}
+                        {source && <details>
+                          <summary>[{source.id}] Compare with original wording</summary>
+                          <pre>{ref.quote}</pre>
+                          <a href={source.url} target="_blank" rel="noopener noreferrer">View source ↗</a>
+                        </details>}
+                      </li>;
+                    })}</ol>
+                  </div>
+                )}
+                {answer.testNotice && <p>{answer.testNotice}</p>}
+              </section>
+            )}
             <h4>Without a model</h4>
             <button className="btn" onClick={() => set("Plan")}>
               Open contribution plan

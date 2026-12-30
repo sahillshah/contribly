@@ -18,15 +18,14 @@ const PORT =
 
 app.set("trust proxy", 1);
 app.use(
-  helmet(
-    process.env.NODE_ENV === "production"
-      ? {}
-      : {
-          contentSecurityPolicy: {
-            directives: { "upgrade-insecure-requests": null },
-          },
-        },
-  ),
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "img-src": ["'self'", "data:", "https://avatars.githubusercontent.com"],
+        ...(process.env.NODE_ENV === "production" ? {} : { "upgrade-insecure-requests": null }),
+      },
+    },
+  }),
 );
 
 const { allowed } = require("./config/origins").origins(process.env);

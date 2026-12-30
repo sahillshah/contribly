@@ -198,3 +198,21 @@ test(
     assert.match(r.headers.get("content-type"), /javascript/);
   },
 );
+
+test("latest discovery requests updated order and retains the original fetch time", async (t) => {
+  const { searchIssues } = require("../services/githubService");
+  let calls = 0;
+  t.mock.method(githubApi, "get", async (path, options) => {
+    assert.equal(path, "/search/issues");
+    assert.equal(options.params.sort, "updated");
+    assert.equal(options.params.order, "desc");
+    calls++;
+    return { data: { items: [], total_count: 0 } };
+  });
+  const args = { mode: "latest", language: "zig", experienceLevel: "advanced" };
+  const first = await searchIssues(args);
+  const cached = await searchIssues(args);
+  assert.ok(Number.isFinite(Date.parse(first.fetchedAt)));
+  assert.equal(cached.fetchedAt, first.fetchedAt);
+  assert.equal(calls, 1);
+});

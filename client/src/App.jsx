@@ -1,15 +1,17 @@
 import { Recommend } from "./Recommend";
 import { useCloud } from "./cloud";
-import { personal } from "./ranking";
+import { personal, ageDays } from "./ranking";
 import { offline } from "./preview";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
+  Columns2,
+  ListCollapse,
   LayoutDashboard,
   FolderGit2,
   GraduationCap,
-  PanelLeft,
+
   GitPullRequest,
   Bookmark,
   BookOpen,
@@ -18,6 +20,7 @@ import {
   Bell,
   Search,
   ChevronRight,
+  ChevronLeft,
   ChevronDown,
   ArrowRight,
   ArrowUpRight,
@@ -41,7 +44,7 @@ import {
 import "@fontsource-variable/inter/index.css";
 import { api, normalize, base } from "./data";
 import snapshot from "./snapshot.json";
-import { Row, Detail, Dialog, languages } from "./Core";
+import { Mark, Row, Detail, Dialog, languages } from "./Core";
 import { AccountLogin, Views } from "./Views";
 import "./style.css";
 import "./premium.css";
@@ -107,7 +110,72 @@ function stored(key, value) {
     return value;
   }
 }
+function matchesIssue(x, query) {
+  return [
+    x.repo,
+    x.title,
+    x.lang,
+    x.tag,
+    x.level,
+    "#" + x.num,
+    ...(x.labels || []),
+    ...(x.skillMatch?.detectedSkills || x.skills || []),
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
+}
+
+// Render only bundled public data until the account and storage key are known.
+function PublicPreview({ query, search, focused }) {
+  const issues = snapshot.filter((issue) => matchesIssue(issue, query));
+  return (
+    <div className={"shell preview" + (stored("studio-dark", false) ? " dark" : "")}>
+      <header>
+        <b className="wordmark"><Stamp />Contribly</b>
+        <label className="search">
+          <Search />
+          <input aria-label="Search issues" placeholder="Search issues..."
+            value={query} onChange={(e) => search(e.target.value)}
+            onFocus={() => { focused.current = true; }}
+            onBlur={() => { focused.current = false; }} />
+        </label>
+      </header>
+      <article>
+        <section className="sky">
+          <Landscape dark={stored("studio-dark", false)} />
+          <h1>Discover <em>issues</em><span>.</span></h1>
+          <p role="status">Checking your session… Browse public issues while you wait.</p>
+        </section>
+        <div className="listhead">Snapshot · 21 Dec 2026</div>
+        <div className="feed">
+          {issues.map((x) => (
+            <div key={x.id} className="issue">
+              <a className="open" href={x.url} target="_blank" rel="noopener noreferrer">
+                <Mark repo={x.repo} />
+                <div className="words">
+                  <div className="meta">{x.repo} #{x.num}</div>
+                  <strong>{x.title}</strong>
+                </div>
+                <ArrowUpRight aria-hidden="true" />
+              </a>
+            </div>
+          ))}
+          {!issues.length && <p>No matching issues in this snapshot.</p>}
+        </div>
+      </article>
+    </div>
+  );
+}
+
+function Stamp() {
+  return <svg className="stamp" viewBox="0 0 38 36" aria-hidden="true">
+    <path fill="currentColor" fillRule="evenodd" d="M1 32 16 4h7L8 32zm11 0L27 4h7l-9 17h-7l-6 11zM23 32l6-11 7 11z"/>
+  </svg>;
+}
 function Root() {
+  const [initialQuery, search] = useState("");
+  const focused = useRef(false);
   const [auth, login] = useState(null),
     [cap, caps] = useState({}),
     [warning, set] = useState("");
@@ -120,12 +188,14 @@ function Root() {
       });
     api("studio/capabilities")
       .then(caps)
-      .catch(() => set("API unavailable. Viewing the built-in snapshot."));
+      .catch(() => set("Some server features are unavailable."));
   }, []);
   return auth ? (
     <App
       key={auth.user?.id || "guest"}
       auth={auth}
+      initialQuery={initialQuery}
+      focusSearch={focused.current}
       cap={{
         ...cap,
         ai: cap.ai && (cap.provider !== "Groq" || !!auth.user),
@@ -134,21 +204,23 @@ function Root() {
       warning={warning}
     />
   ) : (
-    <p style={{ padding: 30 }}>Opening Contribly…</p>
+    <PublicPreview query={initialQuery} search={search} focused={focused} />
   );
 }
-function App({ auth, cap, warning }) {
+function App({ auth, cap, warning, initialQuery, focusSearch }) {
   const key = "studio3:" + (auth.user?.id || "guest");
   const [db, write] = useState(() => ({ ...empty, ...stored(key, empty) })),
     [page, pageSet] = useState(current),
     [dark, theme] = useState(() => stored("studio-dark", false)),
-    [closed, fold] = useState(false),
+
+    [compact, setCompact] = useState(() => stored("feed-compact", false)),
+    [wide, setWide] = useState(false),
     [mobile, menu] = useState(false),
     [modal, pop] = useState(""),
     [selected, select] = useState(null),
     [filter, setFilter] = useState(clean),
     [draft, edit] = useState(clean),
-    [query, search] = useState(""),
+    [query, search] = useState(initialQuery),
     [sort, order] = useState("Curated"),
     [feed, results] = useState(snapshot),
     [busy, wait] = useState(""),
@@ -159,15 +231,26 @@ function App({ auth, cap, warning }) {
     [more, next] = useState(0),
     [target, locate] = useState({ repo: "", path: "" }),
     [stack, stackSet] = useState("TypeScript"),
+    [auto, setAuto] = useState(() => !offline && stored("discovery-auto", true)),
+    [checking, setChecking] = useState(false),
+    [notice, setNotice] = useState(""),
+    [pendingFeed, offer] = useState(null),
+    [age, setAge] = useState(0),
+    [savedScope, setSavedScope] = useState("All"),
     [scope, scopeSet] = useState("All issues");
+  useEffect(() => {
+    try { localStorage.setItem("feed-compact", JSON.stringify(compact)); } catch {}
+  }, [compact]);
   const cloud = useCloud(auth, cap, db, write, empty);
   const searchBox = useRef();
   useEffect(() => {
+    if (focusSearch && current() === "Discover") searchBox.current?.focus();
     const q = new URLSearchParams(location.search);
     const link = q
       .get("issue")
       ?.match(/^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/(\d+)\/?$/);
     if (link && !link[1].includes("..")) {
+      deepLink.current = true;
       wait("Loading GitHub issue…");
       api("signals/open/" + link[1] + "/" + link[2])
         .then((x) => {
@@ -237,6 +320,20 @@ function App({ auth, cap, warning }) {
       [field]: typeof v === "function" ? v(old[field]) : v,
     }));
   }
+  function updateBoard(v) {
+    const at = new Date().toISOString();
+    change("board", old => {
+      const next = typeof v === "function" ? v(old) : v;
+      if (next === old) return old;
+      const patched = {...next};
+      for (const [id, record] of Object.entries(next)) {
+        if (record.stage === old[id]?.stage) continue;
+        const history = Array.isArray(old[id]?.stageLog) ? old[id].stageLog : [];
+        patched[id] = {...record, stageLog: [...history, {stage:record.stage, at}].slice(-12)};
+      }
+      return patched;
+    });
+  }
   function save(x) {
     change("saved", (old) => {
       const o = { ...old };
@@ -259,9 +356,49 @@ function App({ auth, cap, warning }) {
     menu(false);
     pop("profile");
   }
-  async function refresh(f = filter, person = profile, n = 1) {
-    wait("Fetching issues from GitHub…");
-    err("");
+  const generation = useRef(0);
+  const lastAttempt = useRef(0);
+  const interacted = useRef(Boolean(initialQuery));
+  const deepLink = useRef(false);
+  useEffect(() => {
+    if (!auto || offline || page !== "Discover" || deepLink.current || pendingFeed || busy || modal) return;
+    function check() {
+      if (document.hidden || !navigator.onLine || Date.now() - lastAttempt.current < 600000) return;
+      refresh(filter, profile, 1, "background");
+    }
+    check();
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [auto, page, pendingFeed, busy, modal, filter, profile, stack, feed]);
+  function invalidate() {
+    generation.current++;
+    setChecking(false);
+    setNotice("");
+    offer(null);
+  }
+  function toggleAuto() {
+    if (auto && (checking || pendingFeed)) invalidate();
+    lastAttempt.current = 0;
+    try { localStorage.setItem("discovery-auto", JSON.stringify(!auto)); } catch {}
+    setAuto(!auto);
+  }
+  async function refresh(f = filter, person = profile, n = 1, mode = "search") {
+    const background = mode === "background";
+    invalidate();
+    const id = generation.current;
+    lastAttempt.current = Date.now();
+    if (background) setChecking(true);
+    else {
+      deepLink.current = false;
+      wait("Fetching issues from GitHub…");
+      err("");
+    }
     try {
       const language =
         f.language === "All" ? person?.language || stack : f.language;
@@ -278,6 +415,7 @@ function App({ auth, cap, warning }) {
         perPage: 15,
       });
       const data = await api("github/issues?" + params);
+      if (id !== generation.current) return;
       const incoming = data.issues.map((x) => ({
         ...normalize(
           x,
@@ -287,19 +425,46 @@ function App({ auth, cap, warning }) {
         guest: !person,
         matchedFor: person?.analysis?.profile?.username,
       }));
-      results(
-        n === 1
-          ? incoming
-          : [...new Map([...feed, ...incoming].map((x) => [x.id, x])).values()],
-      );
-      next(data.hasMore ? n + 1 : 0);
-      select(null);
-      sourceSet("GitHub · " + (f.target || language));
-      order(person ? "Best fit" : "Quality");
-      setFilter(f);
-      search("");
-      scopeSet("All issues");
+      if ((background || mode === "manual") && !incoming.length) {
+        setNotice("No new results. Keeping the current list.");
+        return;
+      }
+      const stamp = Date.parse(data.fetchedAt);
+      const label = "GitHub · " + (f.target || language) +
+        (Number.isFinite(stamp) ? " · " + new Date(stamp).toLocaleString([], {
+          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+        }) : "");
+      const apply = () => {
+        results((old) => n === 1 ? incoming :
+          [...new Map([...old, ...incoming].map((x) => [x.id, x])).values()]);
+        next(data.hasMore ? n + 1 : 0);
+        if (n === 1) {
+          sourceSet(label);
+          if (mode === "search") {
+            select(null);
+            order(person ? "Best fit" : f.scope === "latest" ? "Newest" : "Quality");
+            setFilter(f);
+            search("");
+            setAge(0);
+            scopeSet("All issues");
+          } else {
+            order((old) => old === "Curated" ? "Newest" : old);
+          }
+        }
+        offer(null);
+      };
+      if (background && (interacted.current || feed !== snapshot || document.hidden)) {
+        const changed = incoming.some((x, i) =>
+          x.id !== feed[i]?.id || x.updatedAt !== feed[i]?.updatedAt ||
+          x.isUnassigned !== feed[i]?.isUnassigned || x.score !== feed[i]?.score);
+        if (changed || incoming.length < Math.min(15, feed.length) || feed === snapshot)
+          offer({ apply, label, count: feed === snapshot ? null :
+            incoming.filter(item => !feed.some(prev => prev.id === item.id)).length });
+        else sourceSet(label);
+      } else apply();
       write((old) => {
+        // Background reads must not turn a clean workspace into local edits.
+        if (background && !old.watches.length) return old;
         const found = incoming.filter(
           (x) =>
             !old.seen.includes(x.id) &&
@@ -310,6 +475,7 @@ function App({ auth, cap, warning }) {
                 .includes(w.toLowerCase()),
             ),
         );
+        if (background && !found.length) return old;
         return {
           ...old,
           seen: [...new Set([...incoming.map((x) => x.id), ...old.seen])].slice(
@@ -320,15 +486,21 @@ function App({ auth, cap, warning }) {
         };
       });
     } catch (e) {
-      err(e.message + " Previous results retained.");
+      if (id !== generation.current) return;
+      if (background) setNotice("GitHub unavailable. Keeping the current list.");
+      else err(e.message + " Previous results retained.");
     } finally {
-      wait("");
+      if (id === generation.current) {
+        if (background) setChecking(false);
+        else wait("");
+      }
     }
   }
   async function analyze(e) {
     e.preventDefault();
     pop("");
     nav("Discover");
+    invalidate();
     wait("Analyzing public GitHub activity…");
     try {
       const { analysis: a } = await api(
@@ -399,6 +571,13 @@ function App({ auth, cap, warning }) {
   }
   const isSaved = page === "Saved",
     pool = isSaved ? Object.values(db.saved) : feed;
+  const examples = useMemo(() => Object.values({
+    ...db.saved,
+    ...Object.fromEntries(
+      Object.values(db.board).map((r) => [r.issue.id, r.issue]),
+    ),
+  }), [db.saved, db.board]);
+  const list = useMemo(() => {
   const list = pool.filter(
     (x) =>
       (isSaved ||
@@ -409,25 +588,11 @@ function App({ auth, cap, warning }) {
         filter.language === "All" ||
         !x.snapshot ||
         x.lang === filter.language) &&
-      [
-        x.repo,
-        x.title,
-        x.lang,
-        x.tag,
-        x.level,
-        "#" + x.num,
-        ...(x.labels || []),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      (!isSaved || savedScope === "All" ||
+        (savedScope === "Tracked" ? Boolean(db.board[x.id]) : !db.board[x.id])) &&
+      (isSaved || !age || (ageDays(x) ?? Infinity) < age) &&
+      matchesIssue(x, query),
   );
-  const examples = Object.values({
-    ...db.saved,
-    ...Object.fromEntries(
-      Object.values(db.board).map((r) => [r.issue.id, r.issue]),
-    ),
-  });
   if (sort === "For you") {
     const scores = new Map(list.map((x) => [x.id, personal(x, examples)]));
     list.sort((x, y) => scores.get(y.id) - scores.get(x.id));
@@ -441,7 +606,17 @@ function App({ auth, cap, warning }) {
             ? (y.score ?? 0) - (x.score ?? 0)
             : y.quality.score - x.quality.score,
     );
-  const focus = list.find((x) => x.id === selected?.id) || list[0];
+  return list;
+  }, [pool, isSaved, scope, filter, savedScope, db.board, age, query, sort, examples]);
+  const position = Math.max(0, list.findIndex((x) => x.id === selected?.id));
+  const focus = list[position];
+  function stepIssue(delta) {
+    const nextIssue = list[position + delta];
+    if (!nextIssue) return;
+    open(nextIssue);
+    document.querySelectorAll(".left .feed .issue")[position + delta]
+      ?.scrollIntoView({ block: "nearest" });
+  }
   const a = {
     ...db,
     cloud,
@@ -456,12 +631,13 @@ function App({ auth, cap, warning }) {
     pop,
     focus,
     save,
-    update: (v) => change("board", v),
+    update: updateBoard,
     stack,
     stackSet,
     target,
     locate,
     feed,
+    examples,
     personalize,
     refresh,
     filter,
@@ -482,7 +658,7 @@ function App({ auth, cap, warning }) {
       className={
         "shell " +
         (dark ? "dark " : "") +
-        (closed ? "fold " : "") +
+
         (mobile ? "mobile" : "")
       }
     >
@@ -495,13 +671,7 @@ function App({ auth, cap, warning }) {
       )}
       <aside>
         <button className="brand" onClick={() => nav("Home")}>
-          <img
-            src={
-              offline
-                ? document.querySelector("link[rel=icon]").href
-                : "/logo.svg"
-            }
-          />
+          <Stamp />
           Contribly
         </button>
         {groups.map(([heading, ...links]) => (
@@ -510,6 +680,7 @@ function App({ auth, cap, warning }) {
             {links.map(([title, Icon]) => (
               <button
                 key={title}
+                aria-current={page === title ? "page" : undefined}
                 className={page === title ? "selected" : ""}
                 onClick={() => nav(title)}
               >
@@ -546,17 +717,30 @@ function App({ auth, cap, warning }) {
       </aside>
       <main>
         <header>
-          <button
-            className="icon"
-            aria-label="Toggle navigation"
-            onClick={() => (innerWidth < 901 ? menu(!mobile) : fold(!closed))}
-          >
-            <PanelLeft />
+          <button className="wordmark" onClick={() => nav("Home")}>
+            <Stamp />Contribly
           </button>
-          <div className="crumb">
-            {offline ? "Offline preview" : "Workspace"} <ChevronRight />
-            <b>{page}</b>
-          </div>
+          <nav className="mastnav" aria-label="Main">
+            {["Home", "Discover", "Explore", "Tracker", "Saved"].map((name) => (
+              <button key={name} aria-current={page === name ? "page" : undefined}
+                onClick={() => nav(name)}>{name}</button>
+            ))}
+          </nav>
+          <button className="directory" aria-label="Toggle navigation"
+            aria-expanded={mobile} onClick={() => menu(!mobile)}>
+            <Menu /><span>Menu</span>
+          </button>
+          {!offline && (
+            <button className="trail-account"
+              aria-label={auth.user ? "Account settings for " + auth.user.login :
+                auth.enabled && !base ? "Sign in with GitHub" : "Account settings"}
+              onClick={() => auth.user || !auth.enabled || base ? nav("Settings") : pop("signin")}>
+              {auth.user ? <img className="trail-photo" alt="" referrerPolicy="no-referrer"
+                src={"https://avatars.githubusercontent.com/u/" + auth.user.id + "?s=64"}
+                onError={e => {e.currentTarget.hidden=true;}}/> : <Github />}
+              <span>{auth.user ? "@" + auth.user.login : auth.enabled && !base ? "Sign in" : "Account"}</span>
+            </button>
+          )}
           <label className="search">
             <Search />
             <input
@@ -567,7 +751,7 @@ function App({ auth, cap, warning }) {
               onFocus={() => {
                 if (!["Discover", "Saved"].includes(page)) nav("Discover");
               }}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => { interacted.current = true; search(e.target.value); }}
             />
             {query ? (
               <button aria-label="Clear search" onClick={() => search("")}>
@@ -595,12 +779,16 @@ function App({ auth, cap, warning }) {
             {db.alerts.length > 0 && <i />}
           </button>
         </header>
-        <article>
+        <article data-view={page}
+          onPointerDownCapture={() => { interacted.current = true; }}
+          onKeyDownCapture={() => { interacted.current = true; }}>
           {page === "Discover" ? (
             <section className="sky">
-              <Landscape />
-              <h1>Discover issues</h1>
-              <p>Find open-source work that fits your skills.</p>
+              <Landscape dark={dark} />
+              <h1>Discover <em>issues</em><span aria-hidden="true">.</span></h1>
+              <p>{profile
+                ? "Showing opportunities for @" + profile.analysis.profile.username
+                : "Find open-source work that fits your skills."}</p>
               <div className="actions">
                 <button
                   className="primary"
@@ -613,25 +801,31 @@ function App({ auth, cap, warning }) {
                     : "Analyze profile"}
                 </button>
                 <button className="tour" onClick={() => pop("guide")}>
-                  Quick start <ArrowRight />
+                  How it works <ArrowRight />
                 </button>
               </div>
             </section>
           ) : (
-            <div className="heading">
+            <div className="heading chapter">
               <div>
+                <div className="chapter-index">
+                  {groups.find((group) => group.slice(1).some(([name]) => name === page))?.[0] || (page === "Settings" ? "Account" : "Contribly")}
+                  <span aria-hidden="true"> / </span>{String(paths.indexOf(page) + 1).padStart(2, "0")}
+                </div>
                 <h1>
                   {page === "Discover"
                     ? "Discover issues"
                     : isSaved
                       ? "Saved issues"
-                      : page}
+                      : page === "Home"
+                        ? auth.user ? "Welcome back, @" + auth.user.login : "Your workspace"
+                        : page}
                 </h1>
                 <p>
                   {
                     {
                       Discover: "Find open-source work that fits your skills.",
-                      Home: "Your contributions and next steps.",
+                      Home: auth.user ? "Your contribution workspace" : "Guest workspace · Saved on this browser",
                       Explore: "Read a public codebase before choosing a task.",
                       Compare:
                         "Compare project activity and recent review outcomes.",
@@ -654,6 +848,14 @@ function App({ auth, cap, warning }) {
                   }
                 </p>
               </div>
+              <svg className="contours" viewBox="0 0 340 130" aria-hidden="true">
+                {Array.from({ length: 25 }, (_, i) => (
+                  <path key={i} d="M-60 121 Q60 147 82 92 T167 53 C229 81 220 -30 298 22 S378 72 420 29"
+                    transform={`translate(${i * 2 - 20} ${i * 7 - 83})`} />
+                ))}
+                <path className="trail-line" d="M0 94 Q52 51 118 82 T233 40 L286 17"/>
+                <circle cx="233" cy="40" r="6" />
+              </svg>
               <button
                 className="primary"
                 disabled={!!busy}
@@ -681,8 +883,34 @@ function App({ auth, cap, warning }) {
             </div>
           )}
           {isSaved || page === "Discover" ? (
-            <div className="split">
+            <div className={"split" + (compact ? " dense" : "") + (wide ? " reading" : "")}>
               <div className="left">
+                <div className="feedbar">
+                  {isSaved && (
+                    <div className="segments" role="group" aria-label="Bookmark filters">
+                      {["All", "Tracked", "Untracked"].map((label) => (
+                        <button key={label} aria-pressed={savedScope === label}
+                          onClick={() => setSavedScope(label)}>{label}</button>
+                      ))}
+                    </div>
+                  )}
+                  {!isSaved && <strong>Issue feed</strong>}
+                  {!isSaved && (
+                    <div className="segments" role="group" aria-label="Quick filters">
+                      {["All issues", "Easy", "Unassigned"].map((label) => (
+                        <button key={label} aria-pressed={scope === label}
+                          onClick={() => {
+                            if (label === "Easy") setFilter((old) => ({ ...old, level: "All" }));
+                            scopeSet(label);
+                          }}>{label}</button>
+                      ))}
+                    </div>
+                  )}
+                  <button className="icon" aria-label="Compact list" title="Compact list"
+                    aria-pressed={compact} onClick={() => setCompact(!compact)}><ListCollapse /></button>
+                  <button className="icon widen" aria-label="Wide detail panel" title="Wide detail panel"
+                    aria-pressed={wide} onClick={() => setWide(!wide)}><Columns2 /></button>
+                </div>
                 <div className="controls">
                   {!isSaved && (
                     <button
@@ -696,6 +924,15 @@ function App({ auth, cap, warning }) {
                       Filters
                       {filter.level !== "All" ? " · " + filter.level : ""}
                     </button>
+                  )}
+                  {!isSaved && (
+                    <select title="Filter loaded issues by update date" aria-label="Last updated" className="btn age-filter" value={age}
+                      onChange={(e) => setAge(Number(e.target.value))}>
+                      <option value={0}>Any time</option>
+                      <option value={7}>Past week</option>
+                      <option value={30}>Past 30 days</option>
+                      <option value={90}>Past 90 days</option>
+                    </select>
                   )}
                   <label className="btn chooser">
                     <ArrowDownWideNarrow />
@@ -724,15 +961,27 @@ function App({ auth, cap, warning }) {
                     <button
                       className="btn live"
                       disabled={!!busy}
-                      onClick={() => refresh()}
+                      onClick={() => refresh(filter, profile, 1, "manual")}
                     >
                       <RefreshCw />
                       Refresh
                     </button>
                   )}
                 </div>
+                {!isSaved && !offline && (
+                  <div className="sync-strip">
+                    <label><input type="checkbox" checked={auto} disabled={!!busy}
+                      onChange={toggleAuto} /> Auto · 10 min</label>
+                    {pendingFeed ? (
+                      <button title={pendingFeed.label} disabled={!!busy}
+                        onClick={pendingFeed.apply}>{pendingFeed.count > 0
+                          ? "Show " + pendingFeed.count + " new " + (pendingFeed.count === 1 ? "issue" : "issues") + " · page 1"
+                          : pendingFeed.count === null ? "Show GitHub results" : "Show updated page 1"}</button>
+                    ) : <span aria-live="polite">{checking ? "Checking GitHub…" : notice}</span>}
+                  </div>
+                )}
                 <div className="listhead">
-                  <b>{list.length} issues</b>
+                  <b aria-live="polite">{list.length} {list.length === 1 ? "issue" : "issues"}</b>
                   <span>{isSaved ? "Bookmarks" : source}</span>
                 </div>
                 {profile && cap.ai && list.length > 0 && (
@@ -751,14 +1000,13 @@ function App({ auth, cap, warning }) {
                 )}
                 {sort === "For you" && (
                   <p>
-                    Ranked by similarity to saved and tracked issues, combined
-                    with fit or quality.
+                    Based on fit or quality and similarity to saved or tracked issues. Updates older than 30 days rank lower.
                   </p>
                 )}
                 {busy && <div className="skeleton" />}
                 <div className="feed">
-                  {list.map((x) => (
-                    <Row key={x.id} x={x} a={a} />
+                  {list.map((x, index) => (
+                    <Row key={x.id} x={x} a={a} index={index} />
                   ))}
                   {!list.length && (
                     <div className="empty">
@@ -768,15 +1016,21 @@ function App({ auth, cap, warning }) {
                       </h3>
                       <p>
                         {isSaved
-                          ? "Save issues with the bookmark icon."
+                          ? pool.length ? "Try another filter or clear your search." : "Save issues with the bookmark icon."
                           : "Try a different keyword or filter."}
                       </p>
-                      <button
+                      {isSaved && pool.length > 0 ? (
+                        <button className="btn" onClick={() => { search(""); setSavedScope("All"); }}>
+                          Show all bookmarks
+                        </button>
+                      ) : <button
                         className="btn"
                         onClick={() => {
                           nav("Discover");
                           setFilter(clean);
                           scopeSet("All issues");
+                          setAge(0);
+                          invalidate();
                           results(snapshot);
                           sourceSet("Snapshot · 21 Dec 2026");
                           next(0);
@@ -784,7 +1038,7 @@ function App({ auth, cap, warning }) {
                         }}
                       >
                         Browse snapshot
-                      </button>
+                      </button>}
                     </div>
                   )}
                 </div>
@@ -799,6 +1053,16 @@ function App({ auth, cap, warning }) {
                 )}
               </div>
               <div className="desktop">
+                {focus && <div className="reader-title">
+                  <b>Issue details</b>
+                  <span>{position + 1} / {list.length}</span>
+                  <button className="icon" aria-label="Previous issue" disabled={!position}
+                    onClick={() => stepIssue(-1)}><ChevronLeft /></button>
+                  <button className="icon" aria-label="Next issue" disabled={position + 1 >= list.length}
+                    onClick={() => stepIssue(1)}><ChevronRight /></button>
+                  <button className="icon" aria-label={db.saved[focus.id] ? "Remove bookmark" : "Bookmark selected issue"}
+                    onClick={() => save(focus)}><Bookmark fill={db.saved[focus.id] ? "currentColor" : "none"} /></button>
+                </div>}
                 {focus && <Detail key={focus.id} x={focus} a={a} />}
               </div>
             </div>
@@ -809,10 +1073,21 @@ function App({ auth, cap, warning }) {
           )}
         </article>
       </main>
+      <nav className="dock" aria-label="Mobile workspace">
+        {groups.flatMap((g) => g.slice(1))
+          .filter(([title]) => ["Home", "Discover", "Tracker", "Saved"].includes(title))
+          .map(([title, Icon]) => (
+            <button key={title} aria-current={page === title ? "page" : undefined}
+              onClick={() => nav(title)}><Icon />{title}</button>
+          ))}
+        <button onClick={() => menu(true)} aria-expanded={mobile}><Menu />More</button>
+      </nav>
       {modal && (
         <Dialog close={() => pop("")}>
           {modal === "command" ? (
             <Palette a={a} paths={paths} />
+          ) : modal === "signin" ? (
+            <AccountLogin />
           ) : modal === "guide" ? (
             <Guide a={a} />
           ) : modal === "detail" ? (
@@ -915,6 +1190,7 @@ function App({ auth, cap, warning }) {
                 className="btn"
                 type="button"
                 onClick={() => {
+                  scopeSet("All issues");
                   setFilter({
                     ...filter,
                     level: draft.level,

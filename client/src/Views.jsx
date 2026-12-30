@@ -6,6 +6,7 @@ import { Insights, Alerts } from "./Insights";
 import React, { useState, useEffect } from "react";
 import { api, base } from "./data";
 import { Row, External, Mark, Level, languages } from "./Core";
+import { personal } from "./ranking";
 import { stages } from "./Workspace";
 import {
   Folder,
@@ -48,6 +49,11 @@ function Explore({ a }) {
       ignore = true;
     };
   }, [repo, path]);
+  const repos = new Map();
+  for (const issue of [...Object.values(a.saved), ...a.feed]) {
+    if (!repos.has(issue.repo)) repos.set(issue.repo, new Map());
+    repos.get(issue.repo).set(issue.id, issue);
+  }
   function submit(e) {
     e.preventDefault();
     const r = text
@@ -76,21 +82,22 @@ function Explore({ a }) {
           Explore <ArrowRight />
         </button>
       </form>
-      <div className="actions wrap">
-        {[...new Set(a.feed.map((x) => x.repo))].slice(0, 5).map((r) => (
-          <button
-            key={r}
-            className="btn"
-            onClick={() => {
-              input(r);
-              a.explore(r);
-            }}
-          >
-            <Mark repo={r} />
-            {r.split("/")[1]}
-          </button>
-        ))}
-      </div>
+      {!repo && repos.size > 0 && (
+        <section className="repo-index">
+          <h3>From your bookmarks and feed</h3>
+          {[...repos].map(([name, issues]) => (
+            <button key={name} onClick={() => { input(name); a.explore(name); }}>
+              <Mark repo={name} />
+              <span>{name}</span>
+              <small>{issues.size} {issues.size === 1 ? "issue" : "issues"}</small>
+              <ArrowRight />
+            </button>
+          ))}
+        </section>
+      )}
+      {repo && <button className="btn" onClick={() => {
+        input(""); err(""); wait(false); a.locate({ repo: "", path: "" });
+      }}>All repositories</button>}
       {repo && (
         <div className="panel">
           <div className="actions wrap">
@@ -171,19 +178,63 @@ function Explore({ a }) {
 }
 function Board({ a, rows }) {
   const [drag, set] = useState(null);
+  const [layout, setLayout] = useState(() => {
+    try {
+      return localStorage.getItem("tracker-view") || (window.innerWidth < 760 ? "List" : "Board");
+    } catch { return "List"; }
+  });
+  const [query, setQuery] = useState("");
+  const visible = rows.filter(({ issue, notes, stage }) =>
+    [issue.repo, issue.title, "#" + issue.num, notes, stage].join(" ")
+      .toLowerCase().includes(query.trim().toLowerCase()));
+  function stagePicker(x, stage) {
+    return (
+      <select aria-label={"Stage for " + x.repo + " #" + x.num} value={stage}
+        onChange={(e) => move(x.id, e.target.value)}>
+        {stages.map((name) => <option key={name}>{name}</option>)}
+      </select>
+    );
+  }
   function move(id, stage) {
     if (a.board[id])
       a.update((old) => ({ ...old, [id]: { ...old[id], stage } }));
   }
   return (
     <>
-      <p>
-        Drag a card or use its stage menu. Open the issue’s Plan tab for notes
-        and pull request sync.
-      </p>
+      <div className="tracker-tools">
+        <div className="segments" role="group" aria-label="Tracker view">
+          {["Board", "List"].map((name) => (
+            <button key={name} aria-pressed={layout === name} onClick={() => {
+              setLayout(name);
+              try { localStorage.setItem("tracker-view", name); } catch {}
+            }}>{name}</button>
+          ))}
+        </div>
+        <span aria-live="polite">{visible.length} of {rows.length}</span>
+        <input type="search" placeholder="Search tasks and notes" aria-label="Search tracker"
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {!rows.length ? <Start a={a} /> : !visible.length ? (
+        <button className="btn" onClick={() => setQuery("")}>No matches · Clear search</button>
+      ) : layout === "List" ? (
+        <div className="task-list">
+          {visible.map(({ issue: x, stage, notes, steps }) => (
+            <div className="task-entry" key={x.id}>
+              <button onClick={() => a.open(x)}>
+                <Mark repo={x.repo} />
+                <span><small>{x.repo} #{x.num}</small><strong>{x.title}</strong>
+                  {notes && <small>{notes.slice(0, 90)}</small>}
+                </span>
+              </button>
+              <span>{Object.values(steps || {}).filter(Boolean).length}/5 steps</span>
+              {stagePicker(x, stage)}
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="board">
         {stages.map((s) => {
-          const entries = rows.filter((r) => r.stage === s);
+          const entries = visible.filter((r) => r.stage === s);
           return (
             <section
               key={s}
@@ -212,15 +263,7 @@ function Board({ a, rows }) {
                   </button>
                   <strong>{x.title}</strong>
                   <p>{notes?.slice(0, 80)}</p>
-                  <select
-                    aria-label="Change stage"
-                    value={s}
-                    onChange={(e) => move(x.id, e.target.value)}
-                  >
-                    {stages.map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </select>
+                  {stagePicker(x, s)}
                 </div>
               ))}
               {!entries.length && <div className="slot">Drop here</div>}
@@ -228,7 +271,7 @@ function Board({ a, rows }) {
           );
         })}
       </div>
-      {!rows.length && <Start a={a} />}
+      )}
     </>
   );
 }
@@ -624,6 +667,196 @@ function Settings({ a }) {
     </>
   );
 }
+function Activity({ rows, open }) {
+  const changes = rows.flatMap(({issue,stageLog}) =>
+    (Array.isArray(stageLog) ? stageLog : []).filter(e => e && stages.includes(e.stage) && Number.isFinite(Date.parse(e.at)))
+      .map(event => ({...event,issue})))
+    .sort((x,y) => Date.parse(y.at) - Date.parse(x.at)).slice(0,5);
+  if (!changes.length) return null;
+  return (
+    <section className="trail-log">
+      <h3>Recent progress</h3>
+      {changes.map(({issue,at,stage}, i) => (
+        <button key={i} onClick={() => open(issue)}>
+          <time dateTime={at} title={new Date(at).toLocaleString()}>
+            {new Date(at).toLocaleDateString([], {day:"numeric", month:"short"})}
+          </time>
+          <span>{issue.repo} #{issue.num}</span>
+          <strong>{stage}</strong>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function Suggestions({a}) {
+  const picks = React.useMemo(() => a.feed
+    .filter(x => !a.board[x.id] && !a.saved[x.id])
+    .map(x => ({x, score:personal(x,a.examples)}))
+    .sort((l,r) => r.score - l.score).slice(0,3),
+    [a.feed,a.examples,a.board,a.saved]);
+  return (
+    <section className="trail-picks">
+      <h3>{a.examples.length ? "Based on your workspace" : "From your feed"}</h3>
+      {!picks.length && <button className="btn" onClick={() => a.nav("Discover")}>Find more issues <ArrowRight /></button>}
+      {picks.map(({x}) => {
+        const sameRepo = a.examples.some(y => y.repo === x.repo);
+        const sameLang = x.lang && a.examples.some(y => y.lang === x.lang);
+        return <div key={x.id}>
+          <small>{[x.snapshot ? "Snapshot" : "GitHub", sameRepo ? "Repo in your workspace" :
+            sameLang ? x.lang + " in your workspace" : "Ranked by fit and freshness"].join(" · ")}</small>
+          <Row x={x} a={a} />
+        </div>;
+      })}
+    </section>
+  );
+}
+
+function GuestTasks({a}) {
+  const [guest] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("studio3:guest"))?.board || {}; }
+    catch { return {}; }
+  });
+  const [chosen, choose] = useState({});
+  const available = Object.entries(guest).filter(([id,r]) =>
+    /^\d+$/.test(id) && String(r?.issue?.id) === id && stages.includes(r.stage) &&
+    typeof r.issue.title === "string" && typeof r.issue.repo === "string" &&
+    /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+\/?$/.test(r.issue.url) && !a.board[id]);
+  if (!available.length) return null;
+  const selected = available.filter(([id]) => chosen[id]);
+  function copy() {
+    a.write(old => {
+      const board = {...old.board};
+      for (const [id,r] of selected) {
+        if (!board[id]) board[id] = {issue:r.issue, stage:r.stage,
+          steps:Object.fromEntries([0,1,2,3,4].map(i => [i,Boolean(r.steps?.[i])]))};
+      }
+      return {...old,board};
+    });
+    choose({});
+  }
+  return <details className="guest-copy">
+    <summary>Review guest tasks on this browser ({available.length})</summary>
+    <p>Choose your own issues to copy into @{a.auth.user.login}. Stage and checklist are included. Notes and PR links stay in Guest. Existing entries stay unchanged.</p>
+    {a.cloud.enabled && <p>Cloud sync is on. Copied tasks may sync to your account.</p>}
+    {available.map(([id,r]) => <label key={id}>
+      <input type="checkbox" checked={!!chosen[id]} onChange={() => choose({...chosen,[id]:!chosen[id]})}/>
+      {r.issue.repo} #{r.issue.num} · {r.issue.title}
+    </label>)}
+    <button className="primary" disabled={!selected.length} onClick={copy}>Copy selected ({selected.length})</button>
+  </details>;
+}
+
+function PublicActivity({user}) {
+  const [days,set] = useState(null);
+  const [retry,refresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    set(null);
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const start = new Date(now);
+    start.setUTCDate(start.getUTCDate() - 105 - now.getUTCDay());
+    const years = [...new Set([start.getUTCFullYear(),year])];
+    Promise.all(years.map(y => api("studio/calendar/" + encodeURIComponent(user) + "/" + y)))
+      .then(parts => {
+        if (!active) return;
+        const lookup = new Map(parts.flat().map(d => [d.date,d]));
+        const cells = [];
+        for (let d = start; d <= now; d.setUTCDate(d.getUTCDate()+1))
+          cells.push(lookup.get(d.toISOString().slice(0,10)) || null);
+        set(cells.some(Boolean) ? cells : []);
+      }).catch(() => { if (active) set([]); });
+    return () => {active=false;};
+  },[user,retry]);
+  return <section className="public-chart">
+    <h3>GitHub activity</h3>
+    {!days ? <div className="loading-chart" role="status">Loading contributions…</div> :
+      !days.length ? <button className="btn" onClick={() => refresh(retry+1)}>Calendar unavailable · Retry</button> :
+      <>
+        <p>{days.reduce((n,d) => n+(d?.count || 0),0)} contributions · 16 weeks</p>
+        <div className="trail-grid">{days.map((d,i) => <i key={i}
+          title={d ? d.date + " · " + d.count : "Unavailable"}
+          style={{background:d ? d.level ? "rgba(241,87,24," + (.16+.21*d.level) + ")" : "var(--line)" : "transparent"}} />)}</div>
+        <small>{days.includes(null) ? "Partial data · " : ""}Sun–Sat · Darker tiles show more activity</small>
+      </>}
+  </section>;
+}
+
+function Watchlist({a}) {
+  const [repo,type] = useState("");
+  const watched = a.watches.filter(w => /^[\w-]+\/[\w.-]+$/.test(w));
+  return <section className="trail-watch">
+    <h3>Repository watchlist</h3>
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (!a.watches.some(w => w.toLowerCase() === repo.toLowerCase()))
+        a.change("watches",old => [...old,repo]);
+      type("");
+    }}>
+      <input aria-label="Repository to watch" required maxLength={140}
+        pattern={String.raw`[a-zA-Z0-9_\-]+/[a-zA-Z0-9_.\-]+`} title="Use owner/repository"
+        value={repo} onChange={e=>type(e.target.value.trim())} placeholder="owner/repository" />
+      <button className="btn">Watch</button>
+    </form>
+    <p>Open a repo for its latest issues. Watches also match live searches.</p>
+    {watched.map(w => <div key={w}>
+      <button onClick={() => {a.nav("Discover");a.refresh({...a.clean,target:w,unassigned:false});}}>{w} <ArrowRight /></button>
+      <button aria-label={"Remove "+w} onClick={() => a.change("watches",old=>old.filter(x=>x!==w))}>×</button>
+    </div>)}
+  </section>;
+}
+
+function Home({a,rows,recent,candidate,prefs,setPrefs}) {
+  const user = a.auth.user?.login;
+  const scores = a.history?.[user]?.at(-1)?.scores || {};
+  const skills = Object.keys(scores).sort((x,y)=>scores[y]-scores[x]).slice(0,5);
+  const counts = [["Saved",Object.keys(a.saved).length],["Active",recent.length],
+    ["PR submitted",rows.filter(r=>r.stage==="PR submitted").length],
+    ["Merged",rows.filter(r=>r.stage==="Merged").length]];
+  return <>
+    {user && <GuestTasks a={a}/>}
+    <div className="trail-summary">
+      {prefs.stats && counts.map(([label,n]) => <button key={label} onClick={()=>a.nav(label==="Saved"?"Saved":"Tracker")}><b>{n}</b>{label}</button>)}
+      <details><summary>Customize home</summary>
+        {Object.keys(prefs).map(k => <label key={k}><input type="checkbox" checked={prefs[k]} onChange={()=>{
+          const next={...prefs,[k]:!prefs[k]};setPrefs(next);
+          try {localStorage.setItem("home-layout",JSON.stringify(next));} catch {}
+        }}/>{k==="feed"?"Issue feed":"Contribution counts"}</label>)}
+      </details>
+    </div>
+    <div className="trail-home">
+      <div>
+        <section className="next-task">
+          <div>
+            <div className="eyeline">{recent.length?"Continue working":candidate?"Saved for later":"Get started"}</div>
+            <h2>{candidate?.title || "Choose your next issue"}</h2>
+            <p>{candidate ? candidate.repo+" #"+candidate.num : "Start working on an issue to track it here."}</p>
+          </div>
+          <button className="primary" onClick={()=>candidate?a.open(candidate):a.nav("Discover")}>{candidate?"Open issue":"Discover"} <ArrowRight/></button>
+        </section>
+        {recent.length>0 && <section className="trail-work">
+          <div className="metric"><h3>Active contributions</h3><button onClick={()=>a.nav("Tracker")}>Tracker <ArrowRight /></button></div>
+          {recent.slice(0,4).map(({issue,stage,steps})=>{
+            const n = Object.values(steps||{}).filter(Boolean).length;
+            return <button key={issue.id} onClick={()=>a.open(issue)}>
+              <span>{issue.repo} #{issue.num}<strong>{stage}</strong></span>
+              <progress value={n} max="5"/>{n}/5
+            </button>;
+          })}
+        </section>}
+        {prefs.feed && <Suggestions a={a}/>}
+      </div>
+      <div className="trail-side">
+        {user && <PublicActivity user={user}/>}
+        {skills.length>0 && <section><h3>Top skills</h3><p>{skills.join(" · ")}</p></section>}
+        <Watchlist a={a}/>
+        <Activity rows={rows} open={a.open}/>
+      </div>
+    </div>
+  </>;
+}
+
 export function Views({ a, page }) {
   const [prefs, setPrefs] = useState(() => {
     try {
@@ -639,6 +872,10 @@ export function Views({ a, page }) {
   });
   const rows = Object.values(a.board),
     active = rows.filter((x) => !["Merged", "Closed"].includes(x.stage));
+  const recent = [...active].sort((x,y) =>
+    (Date.parse(y.stageLog?.at?.(-1)?.at) || 0) - (Date.parse(x.stageLog?.at?.(-1)?.at) || 0));
+  const resume = recent.find(item => item.stage === "Working") || recent[0];
+  const candidate = resume?.issue || Object.values(a.saved).find((x) => !a.board[x.id]);
   if (page === "Explore") return <Explore a={a} />;
   if (page === "GSoC")
     return (
@@ -664,45 +901,16 @@ export function Views({ a, page }) {
       </>
     );
   if (page === "Analytics") return <Analytics a={a} />;
+  if (page === "Home") return <Home {...{a,rows,recent,candidate,prefs,setPrefs}}/>;
   return (
     <>
-      {page === "Home" && (
-        <details className="panel">
-          <summary>Customize home</summary>
-          {Object.keys(prefs).map((k) => (
-            <label key={k} className="check">
-              <input
-                type="checkbox"
-                checked={prefs[k]}
-                onChange={() => {
-                  const p = { ...prefs, [k]: !prefs[k] };
-                  setPrefs(p);
-                  localStorage.setItem("home-layout", JSON.stringify(p));
-                }}
-              />
-              {k === "feed" ? "Issue feed" : "Contribution counts"}
-            </label>
-          ))}
-        </details>
-      )}
-      {page === "Home" && prefs.stats && (
-        <Stats
-          data={{
-            Saved: Object.keys(a.saved).length,
-            Active: active.length,
-            "PR submitted": rows.filter((r) => r.stage === "PR submitted")
-              .length,
-            Merged: rows.filter((r) => r.stage === "Merged").length,
-          }}
-        />
-      )}
       <div className="metric">
-        <h3>Active contributions</h3>
+        <h3>{active.length || page !== "Home" ? "Active contributions" : "No active contributions yet"}</h3>
         <button className="btn" onClick={() => a.nav("Tracker")}>
           Tracker <ArrowRight />
         </button>
       </div>
-      {!active.length && <Start a={a} />}
+      {!active.length && page !== "Home" && <Start a={a} />}
       {active.map((r) => (
         <div className="panel" key={r.issue.id}>
           <Row x={r.issue} a={a} />
@@ -717,14 +925,7 @@ export function Views({ a, page }) {
           <p>{r.notes}</p>
         </div>
       ))}
-      {page === "Home" && prefs.feed && (
-        <>
-          <h3>From your feed</h3>
-          {a.feed.slice(0, 3).map((x) => (
-            <Row key={x.id} x={x} a={a} />
-          ))}
-        </>
-      )}
+
     </>
   );
 }

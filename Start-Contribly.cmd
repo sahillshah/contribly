@@ -13,7 +13,7 @@ call npm.cmd run setup
 if errorlevel 1 goto problem
 :run
 echo Starting Contribly. Keep this window open.
-node launch.cjs
+node --env-file-if-exists=server/.env launch.cjs
 if errorlevel 1 goto problem
 exit /b 0
 :node
