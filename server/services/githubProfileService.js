@@ -105,7 +105,11 @@ const getUserRepositories = async (username) => {
   return repositories;
 };
 
-const getRepositoryFile = async (owner, repo, filePath) => {
+// Remember absent manifests only for the same public repository revision.
+const absent = new (require("node-cache"))({ stdTTL: 43200, checkperiod: 600 });
+const getRepositoryFile = async (owner, repo, filePath, revision, refresh) => {
+  const key = revision && JSON.stringify([owner, repo, revision, filePath]);
+  if (key && !refresh && absent.has(key)) return null;
   try {
     const response = await githubApi.get(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
@@ -113,11 +117,17 @@ const getRepositoryFile = async (owner, repo, filePath) => {
       )}/contents/${filePath}`
     );
 
+    if (key) absent.del(key);
     if (!response.data?.content) return null;
 
     const content = Buffer.from(response.data.content, "base64").toString("utf-8");
     return { path: filePath, content };
   } catch (error) {
+    if (error.code === "CIRCUIT_OPEN" || error.statusCode === 429) throw error;
+    if (key && error.response?.status === 404) {
+      if (absent.getStats().keys >= 2000) absent.del(absent.keys()[0]);
+      absent.set(key, true);
+    }
     if (error.response?.status !== 404) {
       console.error(
         `Repository file error (${owner}/${repo}/${filePath}):`,
@@ -128,9 +138,9 @@ const getRepositoryFile = async (owner, repo, filePath) => {
   }
 };
 
-const getRepositoryPackageJsons = async (owner, repo) => {
-  const files = await Promise.all(
-    PACKAGE_JSON_PATHS.map((filePath) => getRepositoryFile(owner, repo, filePath))
+const getRepositoryPackageJsons = async (owner, repo, revision, refresh) => {
+  const files = await runWithConcurrency(
+    PACKAGE_JSON_PATHS, 2, filePath => getRepositoryFile(owner, repo, filePath, revision, refresh)
   );
 
   const packageFiles = [];
@@ -241,7 +251,9 @@ const analyzePackageTechnologies = (packageFiles, repositoryName) => {
   return technologyEvidence;
 };
 
-const analyzeRepository = async (repository, shouldScanPackages = true) => {
+const analyzeRepository = async (repository, shouldScanPackages = true, refresh = false) => {
+  const revision = repository.private === false && repository.pushed_at
+    ? [repository.id, repository.default_branch, repository.pushed_at] : null;
   const owner = repository.owner?.login;
   const repo = repository.name;
   const normalizedLang = normalizeLanguage(repository.language);
@@ -266,11 +278,11 @@ const analyzeRepository = async (repository, shouldScanPackages = true) => {
   }
 
   if (normalizedLang && !JS_ECOSYSTEM_LANGUAGES.has(normalizedLang)) {
-    const info=await require('./manifestService').evidenceFor(normalizedLang,repository.full_name,path=>getRepositoryFile(owner,repo,path))
+    const info=await require('./manifestService').evidenceFor(normalizedLang,repository.full_name,path=>getRepositoryFile(owner,repo,path,revision,refresh))
     return {...baseInfo,...info};
   }
 
-  const packageFiles = await getRepositoryPackageJsons(owner, repo);
+  const packageFiles = await getRepositoryPackageJsons(owner, repo, revision, refresh);
   const allPackageNames = packageFiles.flatMap((file) =>
     extractPackageNames(file.data)
   );
@@ -468,7 +480,7 @@ const analyzeGitHubProfile = async (username, { forceRefresh = false } = {}) => 
 
     const [repositoryAnalysis, contributionDepth] = await Promise.all([
       runWithConcurrency(repositories, CONCURRENCY_LIMIT, (repository, index) =>
-        analyzeRepository(repository, index < MAX_REPOS_TO_INSPECT)
+        analyzeRepository(repository, index < MAX_REPOS_TO_INSPECT, forceRefresh)
       ),
       analyzeGitHubContributions({
         username: cleanUsername,

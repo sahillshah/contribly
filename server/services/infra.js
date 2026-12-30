@@ -72,23 +72,15 @@ function signed(body, signature, secret) {
   );
 }
 function install(app) {
-  app.use("/api", (req, res, next) => {
-    const start = Date.now();
-    res.on("finish", () => {
-      metrics.requests++;
-      metrics.totalMs += Date.now() - start;
-      if (res.statusCode >= 500) {
-        metrics.failures++;
-        log("api-error", { route: req.route?.path, status: res.statusCode });
-      }
-    });
-    next();
-  });
+  const reliability = require("./reliability");
+  app.use("/api", reliability.observe(metrics, log));
   app.get("/api/status", (req, res) =>
     res.json({
       success: true,
       data: {
         ...metrics,
+        latency: reliability.latency(),
+        cooldownSeconds: { github: reliability.github.wait(), groq: reliability.groq.wait() },
         meanMs: Math.round(metrics.totalMs / Math.max(1, metrics.requests)),
         redis: !!client?.isReady,
       },
