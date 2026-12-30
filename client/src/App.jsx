@@ -2,7 +2,7 @@ import { Recommend } from "./Recommend";
 import { useCloud } from "./cloud";
 import { personal, ageDays } from "./ranking";
 import { offline } from "./preview";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
@@ -320,6 +320,20 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       [field]: typeof v === "function" ? v(old[field]) : v,
     }));
   }
+  function updateBoard(v) {
+    const at = new Date().toISOString();
+    change("board", old => {
+      const next = typeof v === "function" ? v(old) : v;
+      if (next === old) return old;
+      const patched = {...next};
+      for (const [id, record] of Object.entries(next)) {
+        if (record.stage === old[id]?.stage) continue;
+        const history = Array.isArray(old[id]?.stageLog) ? old[id].stageLog : [];
+        patched[id] = {...record, stageLog: [...history, {stage:record.stage, at}].slice(-12)};
+      }
+      return patched;
+    });
+  }
   function save(x) {
     change("saved", (old) => {
       const o = { ...old };
@@ -361,7 +375,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [auto, page, pendingFeed, busy, modal, filter, profile, stack]);
+  }, [auto, page, pendingFeed, busy, modal, filter, profile, stack, feed]);
   function invalidate() {
     generation.current++;
     setChecking(false);
@@ -444,7 +458,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           x.id !== feed[i]?.id || x.updatedAt !== feed[i]?.updatedAt ||
           x.isUnassigned !== feed[i]?.isUnassigned || x.score !== feed[i]?.score);
         if (changed || incoming.length < Math.min(15, feed.length) || feed === snapshot)
-          offer({ apply, label });
+          offer({ apply, label, count: feed === snapshot ? null :
+            incoming.filter(item => !feed.some(prev => prev.id === item.id)).length });
         else sourceSet(label);
       } else apply();
       write((old) => {
@@ -556,6 +571,13 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
   }
   const isSaved = page === "Saved",
     pool = isSaved ? Object.values(db.saved) : feed;
+  const examples = useMemo(() => Object.values({
+    ...db.saved,
+    ...Object.fromEntries(
+      Object.values(db.board).map((r) => [r.issue.id, r.issue]),
+    ),
+  }), [db.saved, db.board]);
+  const list = useMemo(() => {
   const list = pool.filter(
     (x) =>
       (isSaved ||
@@ -571,12 +593,6 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       (isSaved || !age || (ageDays(x) ?? Infinity) < age) &&
       matchesIssue(x, query),
   );
-  const examples = Object.values({
-    ...db.saved,
-    ...Object.fromEntries(
-      Object.values(db.board).map((r) => [r.issue.id, r.issue]),
-    ),
-  });
   if (sort === "For you") {
     const scores = new Map(list.map((x) => [x.id, personal(x, examples)]));
     list.sort((x, y) => scores.get(y.id) - scores.get(x.id));
@@ -590,6 +606,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             ? (y.score ?? 0) - (x.score ?? 0)
             : y.quality.score - x.quality.score,
     );
+  return list;
+  }, [pool, isSaved, scope, filter, savedScope, db.board, age, query, sort, examples]);
   const position = Math.max(0, list.findIndex((x) => x.id === selected?.id));
   const focus = list[position];
   function stepIssue(delta) {
@@ -613,12 +631,13 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     pop,
     focus,
     save,
-    update: (v) => change("board", v),
+    update: updateBoard,
     stack,
     stackSet,
     target,
     locate,
     feed,
+    examples,
     personalize,
     refresh,
     filter,
@@ -702,7 +721,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             <Stamp />Contribly
           </button>
           <nav className="mastnav" aria-label="Main">
-            {["Discover", "Explore", "Tracker", "Saved"].map((name) => (
+            {["Home", "Discover", "Explore", "Tracker", "Saved"].map((name) => (
               <button key={name} aria-current={page === name ? "page" : undefined}
                 onClick={() => nav(name)}>{name}</button>
             ))}
@@ -711,6 +730,17 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             aria-expanded={mobile} onClick={() => menu(!mobile)}>
             <Menu /><span>Menu</span>
           </button>
+          {!offline && (
+            <button className="trail-account"
+              aria-label={auth.user ? "Account settings for " + auth.user.login :
+                auth.enabled && !base ? "Sign in with GitHub" : "Account settings"}
+              onClick={() => auth.user || !auth.enabled || base ? nav("Settings") : pop("signin")}>
+              {auth.user ? <img className="trail-photo" alt="" referrerPolicy="no-referrer"
+                src={"https://avatars.githubusercontent.com/u/" + auth.user.id + "?s=64"}
+                onError={e => {e.currentTarget.hidden=true;}}/> : <Github />}
+              <span>{auth.user ? "@" + auth.user.login : auth.enabled && !base ? "Sign in" : "Account"}</span>
+            </button>
+          )}
           <label className="search">
             <Search />
             <input
@@ -795,7 +825,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                   {
                     {
                       Discover: "Find open-source work that fits your skills.",
-                      Home: "Your contributions and next steps.",
+                      Home: auth.user ? "Your contribution workspace" : "Guest workspace · Saved on this browser",
                       Explore: "Read a public codebase before choosing a task.",
                       Compare:
                         "Compare project activity and recent review outcomes.",
@@ -944,7 +974,9 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                       onChange={toggleAuto} /> Auto · 10 min</label>
                     {pendingFeed ? (
                       <button title={pendingFeed.label} disabled={!!busy}
-                        onClick={pendingFeed.apply}>Show refreshed first page</button>
+                        onClick={pendingFeed.apply}>{pendingFeed.count > 0
+                          ? "Show " + pendingFeed.count + " new " + (pendingFeed.count === 1 ? "issue" : "issues") + " · page 1"
+                          : pendingFeed.count === null ? "Show GitHub results" : "Show updated page 1"}</button>
                     ) : <span aria-live="polite">{checking ? "Checking GitHub…" : notice}</span>}
                   </div>
                 )}
@@ -1054,6 +1086,8 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         <Dialog close={() => pop("")}>
           {modal === "command" ? (
             <Palette a={a} paths={paths} />
+          ) : modal === "signin" ? (
+            <AccountLogin />
           ) : modal === "guide" ? (
             <Guide a={a} />
           ) : modal === "detail" ? (

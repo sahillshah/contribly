@@ -67,11 +67,35 @@ test("Only matching quotes survive and speculative filenames are dropped", () =>
   const r = formatAnswer(JSON.stringify({
     findings:[good,{...good,id:"S2"},{...good,quote:"Invented quotation"},
       {...good,claim:"Edit GroupEditor.tsx"}],
-    steps:["Add a Redux action", "Reproduce with two groups."],tests:["Check after reload."],
+    steps:["Add a Redux action", "Reproduce with two groups."],tests:[{action:"Check after reload.",id:"S1",quote:"Reload restores"}],
   }),sources);
   assert.deepEqual(r.findings,[good]);
   assert.deepEqual(r.steps,["Reproduce with two groups."]);
   assert.deepEqual(r.tests,["Check after reload."]);
   assert.equal(formatAnswer("arbitrary prose",sources).findings.length,0);
   assert.match(formatAnswer("{",sources,true).answer,/output limit/);
+});
+
+test("Test suggestions require original wording and a matching source", () => {
+  const quote = "Si todas las fuentes de un indicador fallan";
+  const sources = [{id:"S1",path:"README.md",excerpt:quote + ", se conservan los datos anteriores."},
+    {id:"S2",path:"pipeline/bcch.ts",excerpt:"export const BCCH_ENDPOINT = url;"}];
+  const tests = [
+    {action:"Retain previous values if all providers fail.",id:"S1",quote},
+    {action:"Open an issue after one failure.",id:"S1",quote:"Si BCCH falla"},
+    {action:"Retry automatically.",id:"S2",quote},
+    "Expect an alert after one failure.",
+  ];
+  const out = formatAnswer(JSON.stringify({tests}),sources);
+  assert.deepEqual(out.tests,[tests[0].action]);
+  assert.deepEqual(out.testEvidence,[{id:"S1",quote}]);
+  assert.ok(formatAnswer("{}",sources).testNotice);
+});
+
+test("Findings cannot use a filename from a different citation", () => {
+  const sources = [{id:"S1",path:"README.md",excerpt:"Keep cached data."},
+    {id:"S2",path:"pipeline/bcch.ts",excerpt:"const status = 500;"}];
+  const findings = [{id:"S1",quote:"Keep cached data.",claim:"pipeline/bcch.ts keeps cached data."}];
+  assert.deepEqual(formatAnswer(JSON.stringify({findings}),sources).findings,[]);
+  assert.deepEqual(formatAnswer('{"tests":["Try a reload."]}',[]).tests,["Try a reload."]);
 });

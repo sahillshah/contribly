@@ -572,9 +572,20 @@ export function Detail({ x, a }) {
                 {[[answer.steps, "Suggested steps"], [answer.tests, "Tests to try"]].map(([items, heading]) =>
                   items?.length > 0 && <div key={heading}>
                     <h4>{heading}</h4>
-                    <ol>{items.map((item,i) => <li key={i}>{item}</li>)}</ol>
+                    <ol>{items.map((item,i) => {
+                      const ref = items === answer.tests && answer.testEvidence?.[i];
+                      const source = ref && answer.sources.find(s => s.id === ref.id);
+                      return <li key={i}>{item}
+                        {source && <details>
+                          <summary>[{source.id}] Compare with original wording</summary>
+                          <pre>{ref.quote}</pre>
+                          <a href={source.url} target="_blank" rel="noopener noreferrer">View source ↗</a>
+                        </details>}
+                      </li>;
+                    })}</ol>
                   </div>
                 )}
+                {answer.testNotice && <p>{answer.testNotice}</p>}
               </section>
             )}
             <h4>Without a model</h4>
