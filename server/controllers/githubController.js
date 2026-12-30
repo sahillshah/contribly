@@ -1,3 +1,4 @@
+const githubFailure = require("../services/githubFailure");
 const githubService = require("../services/githubService");
 const {
   generateIssueUnderstanding,
@@ -23,46 +24,6 @@ const parseSkills = (skills) => {
     .split(",")
     .map((skill) => skill.trim())
     .filter(Boolean);
-};
-
-const getGitHubErrorResponse = (error, fallbackMessage) => {
-  const status = error.statusCode || error.response?.status;
-  const rawMessage = error.response?.data?.message || error.message;
-
-  if (status === 401) {
-    return {
-      statusCode: 401,
-      message:
-        "GitHub token in server/.env is invalid or expired (401 Bad credentials).",
-      error: rawMessage,
-    };
-  }
-
-  if (status === 429 || status === 403) {
-    const isSecondary = /secondary rate limit/i.test(rawMessage || "");
-    return {
-      statusCode: 429,
-      message: isSecondary
-        ? "GitHub burst limit reached due to rapid searches. Please wait 60 seconds and click Retry."
-        : "GitHub API rate limit reached. Please wait a minute and try again.",
-      error: rawMessage,
-    };
-  }
-
-  if (status === 422) {
-    return {
-      statusCode: 400,
-      message:
-        "Invalid organization or repository name. Example: oppia or facebook/react",
-      error: rawMessage,
-    };
-  }
-
-  return {
-    statusCode: status && status >= 400 && status < 600 ? status : 500,
-    message: rawMessage || fallbackMessage,
-    error: rawMessage,
-  };
 };
 
 const getIssues = async (req, res) => {
@@ -102,17 +63,7 @@ const getIssues = async (req, res) => {
       data: issues,
     });
   } catch (error) {
-    const errRes = getGitHubErrorResponse(
-      error,
-      "Failed to fetch GitHub issues"
-    );
-    console.error("❌ GitHub Issues Error:", errRes.error);
-
-    res.status(errRes.statusCode).json({
-      success: false,
-      message: errRes.message,
-      error: errRes.error,
-    });
+    return githubFailure(res, error, "Failed to fetch GitHub issues");
   }
 };
 
@@ -150,17 +101,7 @@ const understandIssue = async (req, res) => {
       data: understanding,
     });
   } catch (error) {
-    const errRes = getGitHubErrorResponse(
-      error,
-      "Failed to understand GitHub issue"
-    );
-    console.error("❌ Issue Understanding Error:", errRes.error);
-
-    res.status(errRes.statusCode).json({
-      success: false,
-      message: errRes.message,
-      error: errRes.error,
-    });
+    return githubFailure(res, error, "Failed to understand GitHub issue");
   }
 };
 

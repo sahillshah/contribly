@@ -1,13 +1,22 @@
 import React, { useState } from "react";
-import archive from "./gsoc.json";
+import archive from "virtual:seasons";
 export function Orgs({ a }) {
   const [year, set] = useState("2026"),
     [query, type] = useState(""),
     [limit, more] = useState(15),
     [only, toggle] = useState(false);
+  const [season, loaded] = useState(null);
+  const [attempt, retry] = useState(0);
+  React.useEffect(() => {
+    let active = true;
+    archive[year]().then(module => {
+      if (active) loaded({year, items:module.default});
+    }).catch(() => { if (active) loaded({year, failed:true}); });
+    return () => { active = false; };
+  }, [year, attempt]);
   const q = query.toLowerCase().trim(),
     root = "https://summerofcode.withgoogle.com/programs/" + year + "/";
-  const items = Object.entries(archive[year])
+  const items = Object.entries(season?.year === year ? season.items || {} : {})
     .map(([slug, o]) => {
       const full = [o.name, ...o.tags].join(" ").toLowerCase().includes(q);
       const projects = full
@@ -29,7 +38,7 @@ export function Orgs({ a }) {
           aria-label="Program year"
           className="btn"
           value={year}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => { set(e.target.value); more(15); }}
         >
           {Object.keys(archive)
             .reverse()
@@ -50,11 +59,13 @@ export function Orgs({ a }) {
           {only ? "Show all" : "Shortlist"}
         </button>
       </div>
+      {season?.year !== year ? <p role="status">Loading {year} organizations…</p> :
+        season.failed ? <button className="btn" onClick={() => { loaded(null); retry(n => n + 1); }}>Archive unavailable · Retry</button> :
       <p>
         {items.length} organizations ·{" "}
         {items.reduce((n, o) => n + o.projects.length, 0)} projects · Google
         Summer of Code archive, December 2026. Mentor names refer to that year.
-      </p>
+      </p>}
       {items.slice(0, limit).map((o) => {
         const repo = String(o.source).match(
           /^https:\/\/github.com\/([\w-]+\/[\w.-]+)\/?$/i,

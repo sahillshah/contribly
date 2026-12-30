@@ -35,7 +35,7 @@ const createGitHubClient = (userToken = null) => {
           "GitHub quota exhausted. Retry after " +
             new Date(reset * 1000).toISOString(),
         ),
-        { statusCode: 429 },
+        { statusCode: 429, retryAfter: Math.ceil(reset - Date.now()/1000) },
       );
     return config;
   });
@@ -57,25 +57,18 @@ const createGitHubClient = (userToken = null) => {
       const remaining = error.response?.headers?.["x-ratelimit-remaining"];
       const resetHeader = error.response?.headers?.["x-ratelimit-reset"];
 
-      if (status === 403 && remaining === "0") {
-        const resetTime = resetHeader
-          ? new Date(Number(resetHeader) * 1000).toISOString()
-          : "soon";
-        const rateError = new Error(
-          `GitHub API rate limit exceeded. Resets at ${resetTime}`,
-        );
-        rateError.statusCode = 429;
-        rateError.code = "GITHUB_RATE_LIMIT";
-        return Promise.reject(rateError);
-      }
-
-      if (status === 429) {
-        const secondaryError = new Error(
-          "GitHub secondary rate limit hit. Please retry in a minute.",
-        );
-        secondaryError.statusCode = 429;
-        secondaryError.code = "GITHUB_SECONDARY_RATE_LIMIT";
-        return Promise.reject(secondaryError);
+      const retry = error.response?.headers?.["retry-after"];
+      const exhausted = String(remaining) === "0";
+      if (status === 429 || (status === 403 && (exhausted || retry ||
+          /rate limit/i.test(error.response?.data?.message || "")))) {
+        const now = Date.now() / 1000;
+        const delay = /^\d+$/.test(retry) ? Number(retry) : Date.parse(retry)/1000 - now;
+        const reset = exhausted ? Number(resetHeader) - now : 0;
+        const wait = Math.max(Number.isFinite(delay) ? delay : 0, Number.isFinite(reset) ? reset : 0);
+        return Promise.reject(Object.assign(new Error("GitHub request limit reached."), {
+          statusCode:429, code:exhausted ? "GITHUB_RATE_LIMIT" : "GITHUB_SECONDARY_RATE_LIMIT",
+          retryAfter:Math.ceil(wait > 0 ? wait : 60),
+        }));
       }
 
       return Promise.reject(error);

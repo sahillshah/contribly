@@ -43,6 +43,10 @@ app.use(
   }),
 );
 
+app.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 require("./services/infra").install(app);
 app.use("/api/auth/workspace",express.json({limit:"1mb"}));
 app.use(express.json({ limit: "180kb" }));
@@ -58,7 +62,7 @@ const apiLimiter = rateLimit({
   },
 });
 
-app.use("/api", apiLimiter);
+
 
 app.get("/api", (req, res) => {
   res.json({
@@ -80,10 +84,13 @@ app.get("/api/health", (req, res) => {
         isDbConnected || !(process.env.MONGODB_URI || process.env.MONGO_URI),
       status: isDbConnected ? "healthy" : "degraded",
       database: isDbConnected ? "connected" : "disconnected",
+      release: /^[a-f0-9]{40}$/i.test(process.env.RENDER_GIT_COMMIT || "")
+        ? process.env.RENDER_GIT_COMMIT.slice(0, 8) : null,
       timestamp: new Date().toISOString(),
     });
 });
 
+app.use("/api", apiLimiter);
 app.use("/api/studio",require("./routes/studio"));
 app.use("/api/signals",require("./routes/signals"));
 app.use("/api/github", githubRoutes);
@@ -92,7 +99,12 @@ app.use("/api/auth", require("./routes/auth"));
 app.get("/privacy", (req, res) =>
   res.sendFile(require("node:path").join(__dirname, "../client/public/privacy.html")),
 );
-app.use(express.static(require("node:path").join(__dirname, "../client/dist")));
+app.use(express.static(require("node:path").join(__dirname, "../client/dist"), {
+  setHeaders(res, file) {
+    const hashed = /-[a-zA-Z0-9_-]{8,}\.(js|css|woff2|png|webp|svg)$/.test(file);
+    res.set("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+  },
+}));
 app.use("/api/developers", developerRoutes);
 
 app.use((req, res) => {
@@ -105,12 +117,13 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   require("./services/infra").log("request-failed", { method: req.method });
 
-  const statusCode = err.statusCode || err.response?.status || 500;
+  const code = err.statusCode || err.response?.status;
+  const statusCode = Number.isInteger(code) && code >= 400 && code <= 599 ? code : 500;
   res.status(statusCode).json({
     success: false,
     message:
-      process.env.NODE_ENV === "production" && statusCode === 500
-        ? "Internal server error"
+      process.env.NODE_ENV === "production"
+        ? (statusCode >= 500 ? "Internal server error" : "Request could not be processed")
         : err.message || "Something went wrong",
   });
 });
