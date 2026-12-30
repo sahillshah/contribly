@@ -45,7 +45,11 @@ export async function api(path, body) {
     throw rateError(until);
   }
   if (!res.ok || !result.success)
-    throw Error(result.message || "Request failed (" + res.status + ")");
+    {
+      const id = res.headers.get("X-Request-Id");
+      const ref = res.status >= 500 && /^[a-f0-9-]{36}$/i.test(id) ? " (Ref " + id + ")" : "";
+      throw Error((result.message || "Request failed (" + res.status + ")") + ref);
+    }
   return result.data;
 }
 export function normalize(x, lang) {

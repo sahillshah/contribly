@@ -7,7 +7,8 @@ export function useCloud(auth, cap, db, write, empty) {
   const [enabled, toggle] = useState(
       () => !!id && localStorage.getItem(flag) === "yes",
     ),
-    [status, say] = useState("");
+    [status, say] = useState(""),
+    [problem, report] = useState("");
   const version = useRef(Number(localStorage.getItem(key) || 0)),
     last = useRef(localStorage.getItem("base:" + id)),
     busy = useRef(false),
@@ -23,6 +24,7 @@ export function useCloud(auth, cap, db, write, empty) {
     localStorage.setItem(flag, on ? "yes" : "no");
     toggle(on);
     say("");
+    report("");
   }
   useEffect(() => {
     if (!enabled || !cap.db || !id) return;
@@ -54,9 +56,13 @@ export function useCloud(auth, cap, db, write, empty) {
           });
           accept(result.version, local);
         }
+        report("");
         say("Last synced " + new Date().toLocaleTimeString());
       } catch (e) {
-        say(e.message);
+        if (!stopped) {
+          say(e.message);
+          report("Cloud sync paused. Your local changes are still visible. " + e.message);
+        }
       } finally {
         busy.current = false;
       }
@@ -69,5 +75,5 @@ export function useCloud(auth, cap, db, write, empty) {
       clearInterval(interval);
     };
   }, [db, enabled, id, cap.db]);
-  return { enabled, enable, status, accept, version };
+  return { enabled, enable, status, problem, accept, version };
 }

@@ -929,3 +929,6 @@ article:not([data-view="Discover"]):not([data-view="Saved"]) .issue.sel {
   .trail-account:has(.trail-photo[hidden]) span {max-width:49px}
   .trail-home .next-task {padding:18px}
 }
+
+.sync-warning { padding: .75rem 1rem; border-inline-start: 3px solid #e65b29; overflow-wrap: anywhere; }
+.sync-warning button { margin: .25rem; }

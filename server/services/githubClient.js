@@ -17,7 +17,9 @@ const createGitHubClient = (userToken = null) => {
 
   const client = axios.create({
     baseURL: GITHUB_BASE_URL,
-    adapter: "fetch",
+    adapter: config => require("./reliability").github.run(
+      () => axios.getAdapter("fetch", config)(config)
+    ),
     timeout: 24000,
     headers,
   });

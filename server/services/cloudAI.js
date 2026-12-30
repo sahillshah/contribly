@@ -44,6 +44,11 @@ async function ask(req, res, id) {
     )
   )
     return fail(400, "Remove credentials before sharing code.");
+  const { groq } = require("./reliability");
+  if (groq.wait()) {
+    res.set("Retry-After", String(groq.wait()));
+    return fail(503, "AI is resting after repeated failures. Retry shortly.");
+  }
   if (!allow(id))
     return fail(
       429,
@@ -51,7 +56,7 @@ async function ask(req, res, id) {
     );
   try {
     const evidence = await require("../services/evidence").prepare(req.body);
-    const { data } = await axios.post(
+    const { data } = await groq.run(() => axios.post(
       "https://api.groq.com/openai/v1/chat/completions",
       {
         model: "openai/gpt-oss-120b",
@@ -77,7 +82,7 @@ async function ask(req, res, id) {
         maxRedirects: 0,
         maxContentLength: 256000,
       },
-    );
+    ));
     const result = data?.choices?.[0]?.message?.content;
     if (typeof result !== "string" || !result.trim())
       return fail(
@@ -86,6 +91,10 @@ async function ask(req, res, id) {
       );
     return res.json({ success: true, data: evidence ? evidence.format(result.trim(), data.choices[0].finish_reason === "length") : result.trim() });
   } catch (e) {
+    if (e.code === "CIRCUIT_OPEN") {
+      res.set("Retry-After", String(e.retryAfter));
+      return fail(503, "AI is temporarily unavailable. Retry shortly.");
+    }
     const code = e.response?.status;
     if (code === 429) return fail(429, "Groq quota reached. Try again later.");
     if (code === 401 || code === 403)

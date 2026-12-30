@@ -1,6 +1,10 @@
 // Keep upstream error bodies and credentials out of API responses.
 function githubFailure(res, error, fallback) {
   const status = error.statusCode || error.response?.status;
+  if (error.code === "CIRCUIT_OPEN") {
+    res.set("Retry-After", String(error.retryAfter));
+    return res.status(503).json({success:false, message:"GitHub is temporarily unavailable. Retry shortly."});
+  }
   if (status === 429) {
     const seconds = Math.min(86400, Math.max(1, Math.ceil(Number(error.retryAfter) || 60)));
     res.set("Retry-After", String(seconds));

@@ -120,6 +120,7 @@ function stub(t, repositories = [fork]) {
       return { data: { state: "open", assignees: [] } };
     if (path.includes("comments?") || path.includes("timeline?"))
       return { data: [] };
+    if (path === "/repos/mixed/original/commits") return { data: [] };
     if (path.includes("/contents/")) return { data: {} };
     throw Error("Unexpected path " + path);
   });

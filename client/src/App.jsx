@@ -242,6 +242,13 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     try { localStorage.setItem("feed-compact", JSON.stringify(compact)); } catch {}
   }, [compact]);
   const cloud = useCloud(auth, cap, db, write, empty);
+  const view = useRef(null);
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = view.current?.animate?.([{ opacity: 0.8 }, { opacity: 1 }],
+      { duration: 145, easing: "ease-out" });
+    return () => animation?.cancel();
+  }, [page]);
   const searchBox = useRef();
   useEffect(() => {
     if (focusSearch && current() === "Discover") searchBox.current?.focus();
@@ -782,9 +789,14 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             {db.alerts.length > 0 && <i />}
           </button>
         </header>
-        <article data-view={page}
+        <article ref={view} data-view={page}
           onPointerDownCapture={() => { interacted.current = true; }}
           onKeyDownCapture={() => { interacted.current = true; }}>
+          {cloud.enabled && cloud.problem && (
+            <div className="sync-warning" role="status">
+              {cloud.problem} <button className="outline" onClick={() => nav("Settings")}>Sync settings</button>
+            </div>
+          )}
           {page === "Discover" ? (
             <section className="sky">
               <Landscape dark={dark} />
