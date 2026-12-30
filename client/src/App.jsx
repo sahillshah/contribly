@@ -356,6 +356,9 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     menu(false);
     pop("profile");
   }
+  useEffect(() => {
+    document.title = "Contribly · " + (page === "Discover" ? "Discover issues" : page);
+  }, [page]);
   const generation = useRef(0);
   const lastAttempt = useRef(0);
   const interacted = useRef(Boolean(initialQuery));
@@ -487,7 +490,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       });
     } catch (e) {
       if (id !== generation.current) return;
-      if (background) setNotice("GitHub unavailable. Keeping the current list.");
+      if (background) setNotice((e.retryAt ? e.message : "GitHub unavailable.") + " Keeping the current list.");
       else err(e.message + " Previous results retained.");
     } finally {
       if (id === generation.current) {

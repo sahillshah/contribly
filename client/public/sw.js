@@ -1,4 +1,4 @@
-const name = "contribly-premium-v1";
+const name = "contribly-premium-v2";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
@@ -14,13 +14,17 @@ self.addEventListener("install", (e) =>
       ),
   ),
 );
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  await caches.delete("contribly-premium-v1");
+  await self.clients.claim();
+})()));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (
     u.origin !== location.origin ||
     e.request.method !== "GET" ||
-    u.pathname.startsWith("/api/") ||
+    u.pathname.startsWith("/api/") || u.search ||
+    (e.request.mode === "navigate" && u.pathname !== "/") ||
     u.pathname === "/privacy" || u.pathname.endsWith(".html")
   )
     return;
@@ -34,8 +38,13 @@ self.addEventListener("fetch", (e) => {
     (async () => {
       const cache = await caches.open(name);
       try {
+        if (u.pathname.startsWith("/assets/")) {
+          const saved = await cache.match(key);
+          if (saved) return saved;
+        }
         const response = await fetch(e.request);
-        if (response.ok) await cache.put(key, response.clone());
+        if (response.ok && !response.redirected && !/no-store|private/i.test(response.headers.get("cache-control") || ""))
+          await cache.put(key, response.clone()).catch(() => {});
         return response;
       } catch {
         return (await cache.match(key)) || Response.error();

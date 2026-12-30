@@ -1,6 +1,11 @@
 import { offline } from "./preview";
 import orgs from "./orgs.json";
 export const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const pauses = new Map();
+function rateError(until) {
+  const label = new Date(until).toLocaleTimeString();
+  return Object.assign(new Error("Request limit reached. Retry after " + label + "."), {retryAt:until});
+}
 export async function api(path, body) {
   if (offline) {
     if (path === "auth/me") return { enabled: false };
@@ -10,6 +15,9 @@ export async function api(path, body) {
       "This is the offline preview. Start the included Express app to access live data.",
     );
   }
+  const group = path.startsWith("github/issues?") ? "issues" :
+    path.startsWith("developers/github/") ? "profiles" : null;
+  if (group && pauses.get(group) > Date.now()) throw rateError(pauses.get(group));
   let res;
   try {
     res = await fetch(base + "/api/" + path, {
@@ -30,6 +38,12 @@ export async function api(path, body) {
     );
   }
   const result = await res.json().catch(() => ({}));
+  if (res.status === 429 && group) {
+    const seconds = Number(res.headers.get("Retry-After") || result.retryAfter);
+    const until = Date.now() + 1000 * (seconds > 0 ? Math.min(seconds,86400) : 60);
+    pauses.set(group, until);
+    throw rateError(until);
+  }
   if (!res.ok || !result.success)
     throw Error(result.message || "Request failed (" + res.status + ")");
   return result.data;

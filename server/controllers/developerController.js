@@ -1,3 +1,4 @@
+const githubFailure = require("../services/githubFailure");
 const {
   createDeveloperProfile,
 } = require("../services/developerProfileService");
@@ -122,33 +123,7 @@ const analyzeGitHubDeveloper = async (req, res) => {
       },
     });
   } catch (error) {
-    const githubStatus = error.statusCode || error.response?.status;
-    const rawMessage = error.response?.data?.message || error.message;
-
-    console.error("❌ GitHub Profile Analysis Error:", rawMessage);
-
-    let statusCode = 500;
-    let userMessage = rawMessage || "Failed to analyze GitHub profile";
-
-    if (githubStatus === 404) {
-      statusCode = 404;
-      userMessage = "GitHub user not found. Please check the username.";
-    } else if (githubStatus === 401) {
-      statusCode = 401;
-      userMessage =
-        "GitHub token in server/.env is invalid or expired (401 Bad credentials).";
-    } else if (githubStatus === 429 || githubStatus === 403) {
-      statusCode = 429;
-      userMessage =
-        rawMessage ||
-        "GitHub API rate limit reached. Add a valid GITHUB_TOKEN in server/.env.";
-    }
-
-    res.status(statusCode).json({
-      success: false,
-      message: userMessage,
-      error: rawMessage,
-    });
+    return githubFailure(res, error, "Unable to analyze this GitHub profile.");
   }
 };
 
