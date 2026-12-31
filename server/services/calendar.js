@@ -1,22 +1,33 @@
 const axios = require("axios");
 function parse(raw, year) {
   const html = raw.replaceAll('\\"', '"');
+  const attributes = (tag) =>
+    Object.fromEntries(
+      [...tag.matchAll(/(?:^|\s)([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+    );
   const counts = new Map(
     [
       ...html.matchAll(
-        /<tool-tip[^>]* for="([^"]+)"[^>]*>\s*(No|[\d,]+) contributions? on/gi,
+        /<tool-tip\b([^>]*)>\s*(No|[\d,]+) contributions? on/gi,
       ),
-    ].map((m) => [m[1], m[2] === "No" ? 0 : Number(m[2].replaceAll(",", ""))]),
+    ].map((m) => [
+      attributes(m[1]).for,
+      m[2] === "No" ? 0 : Number(m[2].replaceAll(",", "")),
+    ]),
   );
-  const days = [
-    ...html.matchAll(
-      /data-date="([\d-]+)"[^>]*id="([^"]+)"[^>]*data-level="(\d)"/g,
-    ),
-  ]
-    .filter((m) => m[1].startsWith(year + "-"))
-    .map((m) => ({ date: m[1], level: +m[3], count: counts.get(m[2]) }))
+  const days = [...html.matchAll(/<td\b([^>]*)>/gi)]
+    .map((m) => attributes(m[1]))
+    .filter((a) => a["data-date"]?.startsWith(year + "-"))
+    .map((a) => ({
+      date: a["data-date"],
+      level: /^\d$/.test(a["data-level"] ?? "") ? Number(a["data-level"]) : NaN,
+      count: a.id ? counts.get(a.id) : undefined,
+    }))
     .sort((a, b) => a.date.localeCompare(b.date));
-  if (!days.length || days.some((d) => !Number.isFinite(d.count)))
+  if (
+    !days.length ||
+    days.some((d) => !Number.isFinite(d.count) || !Number.isFinite(d.level))
+  )
     throw Error("No calendar");
   return days;
 }
