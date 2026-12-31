@@ -1,0 +1,116 @@
+/* The artwork has its own box, independent of the heading and action buttons. */
+.shell .sky .orbit {
+  position:absolute; right:0; top:0; width:54%; height:100%;
+  display:block; isolation:isolate; pointer-events:none;
+}
+.shell .sky .orbit canvas {
+  display:block; position:absolute; inset:0; width:100%;height:100%;z-index:0;
+  mask-image:none; margin:0; aspect-ratio:auto; object-fit:fill;
+}
+.sky .motion-toggle {
+  position:absolute;right:0;bottom:12px;z-index:1;
+  display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+  color:var(--muted);background:var(--bg);border:1px solid var(--line);pointer-events:auto;
+}
+.sky .motion-toggle svg {width:15px;height:15px}
+.sky .motion-toggle:hover,.sky .motion-toggle:focus-visible {color:var(--accent);border-color:currentColor}
+.shell .sky h1 {font-size:clamp(44px,5.55vw,86px)}
+.shell .sky p {max-width:45%}
+.rail-top {display:flex;align-items:center;justify-content:space-between;flex:none}
+.shell aside .rail-top .brand {width:auto;min-width:0;margin:0;padding:0;gap:6px}
+.shell aside .rail-close {flex:none;padding:0;width:32px;height:32px;justify-content:center}
+.shell aside .rail-close svg {width:18px;height:18px}
+.shell.mobile aside {overscroll-behavior:contain}
+@media(min-width:1051px){
+  .shell {--rail:clamp(220px,18vw,254px)}
+  .shell.mobile aside {width:var(--rail);padding-inline:14px}
+  .shell.mobile main {margin-left:var(--rail);min-width:0}
+  .shell.mobile header {padding-inline:max(4%,(100% - 1376px)/2);gap:14px}
+  .shell.mobile header .wordmark,.shell.mobile .mastnav {display:none}
+  .shell.mobile .directory {margin-right:auto;font-weight:600;color:var(--txt)}
+  .shell.mobile .directory span {font-size:0}
+  .shell.mobile .directory span::after {content:"Hide menu";font-size:14px}
+  .shell.mobile header .search {width:clamp(220px,25vw,390px);max-width:none}
+  .shell.mobile .sky h1 {font-size:clamp(43px,4.42vw,86px)}
+  .shell.mobile .sky {min-height:clamp(224px,17vw,280px)}
+  .shell.mobile .heading h1 {overflow-wrap:anywhere}
+  .shell.mobile .chapter .contours {max-width:22%}
+  .shell.mobile .navgroup button {padding-inline:10px}
+  .shell.mobile .rail-top .stamp {width:29px}
+  .shell.mobile .rail-top .brand {font-size:21px}
+}
+@media(min-width:1051px) and (max-width:1289px){
+  .shell.mobile .split {grid-template-columns:minmax(0,1fr)}
+  .shell.mobile .split .desktop,.shell.mobile .widen {display:none}
+  .shell.mobile .split .left {padding-right:0}
+  .shell.mobile .split .issue.sel {box-shadow:none;background:transparent}
+  .shell.mobile .trail-home {grid-template-columns:1fr}
+  .shell.mobile .trail-side {padding:0;border:0}
+}
+@media(max-width:1050px){
+  .shell.mobile aside {
+    inset:auto 10px calc(72px + env(safe-area-inset-bottom)) 10px;
+    height:auto;max-height:43dvh;width:auto;margin-left:auto;max-width:515px;
+    padding:0 14px 14px; border-radius:16px;
+    box-shadow:0 10px 38px #0003; border:1px solid #576155;
+  }
+  .shell.mobile .rail-top {position:sticky;top:0;z-index:1;background:#202621;border-bottom:1px solid #ffffff20}
+  .shell.mobile .rail-top .brand {height:50px;font-size:19px}
+  .shell.mobile .rail-top .stamp {width:25px}
+  .shell.mobile aside .navgroup {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:10px}
+  .shell.mobile aside .navgroup small {grid-column:1/-1}
+  .shell.mobile aside .navgroup button {font-size:13px;padding:0 6px;gap:6px;min-width:0}
+  .shell.mobile aside .navgroup button svg {width:16px}
+}
+@media(max-width:760px){
+  .shell .sky .orbit {position:relative;order:5;width:100%;height:clamp(148px,43vw,226px);margin:0}
+  .shell .sky h1 {font-size:clamp(38px,11.6vw,66px)}
+  .shell .sky p {max-width:100%}
+  .sky .motion-toggle {bottom:8px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .shell.mobile aside {animation:rail-in .22s cubic-bezier(.2,.74,.25,1)}
+  .shell dialog[open] {animation:panel-in .19s ease-out}
+  .shell dialog[open]::backdrop {animation:fade-up .15s ease-out}
+  .shell .bookmark.lit svg,.shell .navgroup .selected svg,.shell .dock [aria-current] svg {animation:mark-in .3s ease-out}
+  .shell .detail .pad,.shell .trail-notice,.shell .language-options {animation:fade-up .18s ease-out}
+  .shell .issue .open,.shell .btn,.shell .primary,.shell .tabs button,.shell .bookmark,.shell .navgroup button {
+    transition:color .16s,background-color .16s,border-color .16s,transform .16s
+  }
+  .shell .trail-line {animation:trail-move 4s ease-out 1}
+  .shell .primary:active,.shell .btn:active,.shell .bookmark:active {transform:scale(.97)}
+  @media(hover:hover){
+    .shell .issue .open:hover,.shell .navgroup button:hover {transform:translateX(3px)}
+    .shell .primary:hover,.shell .btn:hover {transform:translateY(-1px)}
+  }
+  @media(max-width:1050px){.shell.mobile aside {animation-name:panel-in}}
+}
+@keyframes panel-in {from {opacity:0;transform:translateY(9px) scale(.985)}}
+@keyframes rail-in {from {opacity:0;transform:translateX(-22px)}}
+@keyframes mark-in {0%{transform:scale(.8)}50%{transform:scale(1.19)}100%{transform:scale(1)}}
+@keyframes fade-up {from{opacity:.35}}
+@keyframes trail-move {to{stroke-dashoffset:-96}}
+
+/* Keep the navigation controls reachable on shorter laptop displays. */
+.shell .detail .pad h2 {overflow-wrap:anywhere;text-wrap:pretty}
+.shell .desktop .detail .pad h2 {font-size:clamp(26px,2.1vw,36px);line-height:1.14;margin:14px 0 18px}
+.shell .desktop .detail .tabs {flex-wrap:wrap;gap:4px 10px}
+.shell.mobile .rail-links {flex:none}
+@media(min-width:1051px) and (min-height:420px){
+  .shell.mobile aside {overflow:hidden;padding-bottom:10px}
+  .shell.mobile .rail-top {border-bottom:1px solid #ffffff18}
+  .shell.mobile aside .rail-top .brand {height:56px}
+  .shell.mobile .rail-links {
+    flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
+    margin-inline:-8px;padding:8px;scroll-padding:8px;scrollbar-width:thin;
+  }
+  .shell.mobile aside footer {flex:none;border-top:1px solid #ffffff18;padding-top:6px}
+  .shell.mobile aside .account {margin-top:4px;padding-top:10px}
+  .shell.mobile aside .account span:nth-child(2) {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .shell.mobile .navgroup + .navgroup {margin-top:clamp(10px,1.6vh,20px)}
+  .shell.mobile .navgroup small {margin-bottom:6px}
+  .shell.mobile aside .navgroup button {height:clamp(32px,4.2vh,38px)}
+}
+@media(min-width:1051px) and (max-height:419px){
+  .shell.mobile .rail-top {position:sticky;top:0;z-index:1;background:#202621}
+}

@@ -31,7 +31,10 @@ export const languages = [
   "Java",
   "Go",
   "C++",
-  "CSS",
+  "CSS", "C", "C#", "Kotlin", "Swift", "Dart", "PHP", "Ruby", "HTML", "Scala",
+  "Shell", "Lua", "R", "Julia", "Zig", "Elixir", "Haskell", "Objective-C", "F#",
+  "Vue", "Svelte", "Jupyter Notebook", "Visual Basic .NET", "Solidity", "Perl",
+  "PowerShell", "OCaml", "GDScript", "Assembly", "Fortran", "Clojure", "Dockerfile",
 ];
 export function Mark({ repo }) {
   const name = repo.split("/")[0].toLowerCase();
@@ -69,14 +72,17 @@ export function Mark({ repo }) {
     </span>
   );
 }
-export function Dialog({ close, children }) {
+export function Dialog({ close, children, labelId, label }) {
   const ref = useRef();
   useEffect(() => {
     ref.current.showModal();
+    ref.current.querySelector(".quick input")?.focus();
   }, []);
   return (
     <dialog
       ref={ref}
+      aria-label={labelId ? undefined : ({detail:"Issue details", profile:"Analyze profile", guide:"How it works", signin:"Sign in", command:"Jump to"})[label]}
+      aria-labelledby={labelId}
       onCancel={close}
       onClick={(e) => e.target === ref.current && close()}
     >

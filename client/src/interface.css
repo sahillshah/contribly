@@ -1,0 +1,55 @@
+/* Reflow workspaces according to the available panel width. */
+.shell .catalog,.shell .repo-fields,[data-view="Compare"] .cards {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,355px),1fr));
+  gap:16px;align-items:start;margin:16px 0
+}
+.shell .catalog .panel,[data-view="Compare"] .cards .panel {margin:0;min-width:0;overflow-wrap:anywhere}
+.shell .catalog .metric {align-items:start;flex-wrap:wrap;gap:10px}
+.shell .catalog .metric h3 {margin:0;flex:1 1 165px;line-height:1.18}
+.shell .catalog .btn,.shell [data-view="Notifications"] .btn {white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto;min-height:38px}
+.shell .catalog .check {align-items:baseline;line-height:1.5}
+.shell .catalog summary,.shell .sample-info summary {cursor:pointer;font-weight:550}
+.shell .archive-tools {flex-wrap:wrap;gap:10px}
+.shell .archive-tools input {min-width:0;flex:1 1 235px}
+.shell .archive-tools select {width:auto}
+.shell .catalog [aria-pressed=true],.shell .archive-tools [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.shell .compare-form {margin-top:0}
+.shell .repo-fields {margin:0 0 18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr))}
+.repo-fields label {display:grid;gap:9px;font-weight:600;font-size:14px;min-width:0}
+.repo-fields input {min-width:0;width:100%;font-size:15px;font-family:inherit;font-weight:400;color:var(--txt);border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:12px}
+.shell .compare-form .actions {margin:0;justify-content:space-between}
+.shell .compare-form [role=alert] {color:var(--accent)}
+.shell .sample-info {margin:16px 0;color:var(--muted);font-size:14px}
+.shell .repo-caption {font:500 24px/1.2 var(--serif);letter-spacing:-.03em}
+.shell .request-failure {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.shell .request-failure .btn {width:auto;flex:none}
+.shell [data-view] :is(.metric,.panel,.signal,.tree) {overflow-wrap:anywhere;min-width:0}
+.shell [data-view="Portfolio"] .metric,.shell [data-view="Notifications"] > .metric {flex-wrap:wrap;gap:12px}
+.shell [data-view="Portfolio"] .metric h2 {margin:0;max-width:100%}
+.shell [data-view="Opportunities"] .actions {gap:8px}
+.shell [data-view="My work"] progress {width:100%;height:6px}
+.shell [data-view="Analytics"] progress {accent-color:var(--hot)}
+.shell .quick button {overflow-wrap:anywhere;text-align:left;height:auto;min-height:40px}
+.shell .quick input {position:sticky;top:0;z-index:1;background:var(--paper)}
+.shell .trail-notice {overflow-wrap:anywhere}
+.shell :is(button,a,summary,input,select,textarea):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){
+ .shell header .wordmark {margin-right:auto}
+ .shell header .trail-account {max-width:32vw}
+ .shell header .trail-account span {max-width:24vw}
+ .shell [data-view="Opportunities"] .actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell [data-view="Opportunities"] .actions button {white-space:normal;height:auto;min-height:44px;justify-content:center;padding:8px;font-size:13px}
+ .shell [data-view="Notifications"] .inline,.shell [data-view="Portfolio"] .inline {flex-wrap:wrap}
+ .shell [data-view="Notifications"] .inline input,.shell [data-view="Portfolio"] .inline input {flex:1 1 180px;min-width:0}
+ .shell [data-view="Notifications"] .inline button,.shell [data-view="Portfolio"] .inline button {flex:auto;justify-content:center}
+ .shell .catalog {gap:12px}
+ .shell .archive-tools input {order:2;flex-basis:100%}
+ .shell .archive-tools button {margin-left:auto}
+ .shell .compare-form .actions button {flex:1 1 auto;justify-content:center}
+ .shell .dock {padding-bottom:env(safe-area-inset-bottom)}
+ .shell main article {padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+}
+@media(max-width:359px){
+ .shell header .trail-account span {max-width:52px}
+ .shell header .directory {width:26px}
+}

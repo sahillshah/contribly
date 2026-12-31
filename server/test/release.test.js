@@ -217,3 +217,29 @@ test("latest discovery requests updated order and retains the original fetch tim
   assert.equal(cached.fetchedAt, first.fetchedAt);
   assert.equal(calls, 1);
 });
+
+test("language qualifiers handle all languages, custom names and scoped searches", async t => {
+  const {searchIssues} = require("../services/githubService");
+  const calls = [];
+  t.mock.method(githubApi, "get", async (_, options) => {
+    calls.push(options.params.q);
+    return {data:{items:[], total_count:0}};
+  });
+  for (const language of ["All","C++","C#","Visual Basic .NET","Crystal"]) {
+    await searchIssues({mode:"latest",language,page:8});
+  }
+  assert.doesNotMatch(calls[0], /language:/);
+  assert.match(calls[1], /language:c\+\+/);
+  assert.match(calls[2], /language:c#/);
+  assert.match(calls[3], /language:"visual basic \.net"/);
+  assert.match(calls[4], /language:crystal/);
+  await searchIssues({mode:"gsoc", language:"Kotlin"});
+  assert.match(calls.at(-1), /language:kotlin/);
+  await searchIssues({target:"sample/project", language:"Swift"});
+  assert.match(calls.at(-1), /repo:sample\/project.*language:swift/);
+  await searchIssues({mode:"popular", language:"All",page:7});
+  assert.doesNotMatch(calls.slice(-2).join(" "), /language:/);
+  const before = calls.length;
+  await assert.rejects(searchIssues({language:"Java repo:sample/project"}), {statusCode:422});
+  assert.equal(calls.length,before);
+});

@@ -932,3 +932,92 @@ article:not([data-view="Discover"]):not([data-view="Saved"]) .issue.sel {
 
 .sync-warning { padding: .75rem 1rem; border-inline-start: 3px solid #e65b29; overflow-wrap: anywhere; }
 .sync-warning button { margin: .25rem; }
+
+/* Trail dialogs */
+.shell dialog { border:1px solid var(--line); box-shadow:0 22px 80px #0004; scrollbar-width:thin; scrollbar-color:var(--line) transparent }
+.shell dialog::backdrop { background:rgb(8 13 11 / 57%); backdrop-filter:blur(5px) }
+.shell dialog:has(.issue-filters) { width:min(545px,94vw); overflow:hidden }
+.issue-filters { display:flex; flex-direction:column; max-height:calc(92dvh - 4px); text-align:left }
+.filter-heading,.filter-actions,.filter-toggle,.source-tabs,.quick-langs,.language-input,.language-options [role=option],.decision-actions {display:flex; align-items:center}
+.filter-heading { gap:12px; padding:20px 24px 16px; border-bottom:1px solid var(--line) }
+.filter-heading>svg,.language-input>svg {color:var(--accent)}
+.shell .filter-heading h2,.shell .decision h2 {font:normal 30px/1.12 var(--serif); letter-spacing:-.045em; margin:0}
+.filter-body {padding:18px 24px; display:grid;gap:15px;overflow:auto;scrollbar-width:thin;min-height:0}
+.issue-filters label,.issue-filters legend {font-size:13px;font-weight:600;display:block}
+.issue-filters label span {float:right;color:var(--muted);font-weight:400;font-size:12px}
+.language-picker {position:relative}
+.language-input,.issue-filters select,.issue-filters input:not(.language-input input,[type=checkbox]) {background:var(--bg);border:1px solid var(--line);border-radius:9px;margin-top:7px;min-height:42px;width:100%;padding:0 11px;font-size:14px;font-weight:450}
+.language-input {gap:10px;padding-right:4px}
+.language-input input {flex:1;outline:none!important;box-shadow:none;height:38px}
+.language-input button {width:34px;height:34px;justify-content:center;color:var(--muted)}
+.language-input:focus-within {border-color:var(--accent);box-shadow:0 0 0 3px var(--peach)}
+.language-options {position:absolute;top:calc(100% + 4px);z-index:3;left:0;right:0;max-height:min(210px,32dvh);overflow:auto;background:var(--paper);border:1px solid var(--line);box-shadow:0 14px 36px #0002;padding:5px;border-radius:10px;scrollbar-width:thin}
+.language-options [role=option] {padding:9px;justify-content:space-between;cursor:pointer;font-size:14px;border-radius:6px;overflow-wrap:anywhere}
+.language-options [role=option]:is(:hover,[aria-selected=true]),.quick-langs button[aria-pressed=true] {background:var(--peach);color:var(--accent)}
+.quick-langs {flex-wrap:wrap; gap:6px;margin-top:-6px}
+.quick-langs button {padding:5px 10px;border:1px solid var(--line); border-radius:16px; font-size:12px; color:var(--muted)}
+.quick-langs button:hover {border-color:var(--accent)}
+.filter-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.issue-filters fieldset,.board-tools {border:0;padding:0;min-width:0;margin:0}
+.issue-filters legend {padding:0 0 7px}
+.source-tabs {padding:4px;background:var(--soft);border-radius:10px}
+.source-tabs button {flex:1;min-height:34px;color:var(--muted);justify-content:center;font-size:13px;font-weight:550}
+.source-tabs button[aria-pressed=true] {background:var(--paper);color:var(--txt);border-radius:7px;box-shadow:0 1px 4px #0002}
+.issue-filters label.filter-toggle {display:flex;gap:9px;font-weight:480;cursor:pointer}
+.filter-toggle input {margin:0;width:17px;height:17px;accent-color:var(--hot)}
+.filter-actions {border-top:1px solid var(--line);padding:15px 24px;gap:10px}
+.filter-actions button {gap:7px;font-size:13px;justify-content:center}
+.filter-actions .reset-filters {margin-right:auto;color:var(--muted)}
+.filter-actions svg,.language-input svg {width:16px;height:16px}
+.issue-filters [role=alert],.board-error,.shell .board-danger {color:var(--accent)}
+.shell .decision {width:min(414px,92vw)}
+.decision section {padding:26px;overflow-wrap:anywhere}
+.warning-sign {display:grid;place-items:center;width:43px;height:43px;border-radius:50%;background:var(--peach);color:var(--accent);margin-bottom:18px}
+.shell .decision p {color:var(--muted);font-size:14px;line-height:1.6;margin:12px 0 24px}
+.decision-actions {gap:10px;justify-content:end;flex-wrap:wrap}
+.shell .decision-actions button {justify-content:center;min-width:92px}
+.shell .danger-action {background:#b62e1c;color:white;border-color:transparent}
+.shell .danger-action:hover {background:#9b2012}
+.trail-notice {position:fixed;left:50%;transform:translateX(-50%);bottom:max(80px,10dvh);z-index:120;background:var(--neutral);color:var(--paper);border-radius:10px;padding:12px 20px;box-shadow:0 8px 24px #0003;font-size:14px;max-width:88vw;width:max-content;pointer-events:none}
+.board-tools {display:grid;gap:18px}
+.board-panel {display:grid;gap:13px}
+.board-panel .board-danger {justify-self:start}
+.board-panel h3,.board-panel p {margin:0;overflow-wrap:anywhere}
+.shell .split:not(:has(.feed .issue)) {grid-template-columns:1fr}
+.shell .split:not(:has(.feed .issue)) .desktop {display:none}
+@media(min-width:1051px) and (max-width:1150px){
+  .shell .mastnav {display:flex;gap:12px}
+  .shell header .search {max-width:190px}
+  .shell header {gap:12px}
+}
+@media(max-width:540px){
+  .filter-heading {padding:15px 16px}
+  .filter-body {padding:15px 16px;gap:13px}
+  .filter-actions {padding:12px 14px;display:grid;grid-template-columns:auto 1fr;gap:8px}
+  .filter-actions .primary {grid-column:1/-1}
+  .filter-actions .btn {justify-self:end;min-height:34px}
+  .filter-actions .reset-filters {padding:6px}
+  .quick-langs {gap:4px}
+  .quick-langs button {font-size:11px;padding:5px 7px}
+  .source-tabs button {font-size:12px}
+  .filter-pair {gap:7px}
+  .issue-filters select {padding:0 5px;font-size:13px}
+  .issue-filters input:not([type=checkbox]) {font-size:16px}
+  .decision section {padding:22px 18px}
+  .decision-actions button {flex:auto}
+  .board-panel .metric {flex-wrap:wrap}
+  .board-panel .reference {overflow-wrap:anywhere}
+}
+@media(max-width:360px){
+  .shell .detail .tabs {gap:5px;flex-wrap:wrap}
+  .shell .detail .tabs button {font-size:11px}
+  .filter-body {display:flex;flex-direction:column}
+  .language-options {max-height:150px}
+}
+.board-label {color:var(--accent);font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.board-panel .inline {margin:0}
+@media(max-width:390px){
+  .shell .draft-buttons {display:grid;grid-template-columns:1fr}
+  .shell .draft-buttons button {justify-content:center}
+  .quick-langs button:last-child {display:none}
+}

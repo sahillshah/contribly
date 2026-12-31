@@ -1,4 +1,5 @@
 import { Recommend } from "./Recommend";
+import { IssueFilters } from "./IssueFilters";
 import { useCloud } from "./cloud";
 import { personal, ageDays } from "./ranking";
 import { offline } from "./preview";
@@ -48,7 +49,11 @@ import { Mark, Row, Detail, Dialog, languages } from "./Core";
 import { AccountLogin, Views } from "./Views";
 import "./style.css";
 import "./premium.css";
-import Landscape from "./Landscape";
+import Orbit from "./Orbit";
+import "./motion.css";
+import "./interface.css";
+const fullRail = () => matchMedia("(min-width: 1051px)").matches;
+const singleColumn = () => !fullRail() || (innerWidth < 1290 && Boolean(document.querySelector(".shell.mobile")));
 import { Palette, Extra, Guide } from "./Extra";
 import { Scale, BriefcaseBusiness, Users, Award } from "lucide-react";
 const groups = [
@@ -143,7 +148,7 @@ function PublicPreview({ query, search, focused }) {
       </header>
       <article>
         <section className="sky">
-          <Landscape dark={stored("studio-dark", false)} />
+          <Orbit dark={stored("studio-dark", false)} />
           <h1>Discover <em>issues</em><span>.</span></h1>
           <p role="status">Checking your session… Browse public issues while you wait.</p>
         </section>
@@ -245,11 +250,22 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
   const view = useRef(null);
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const animation = view.current?.animate?.([{ opacity: 0.8 }, { opacity: 1 }],
+    const animation = view.current?.animate?.([{ opacity: 0.8, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }],
       { duration: 145, easing: "ease-out" });
     return () => animation?.cancel();
   }, [page]);
+  const carry = useRef("");
   const searchBox = useRef();
+  useEffect(() => {
+    if (!mobile) return;
+    const rail = document.querySelector(".shell aside");
+    const trigger = document.activeElement;
+    if (!fullRail()) rail.querySelector("button.selected, button[aria-current]")?.focus({preventScroll:true});
+    return () => {
+      if (rail.contains(document.activeElement) || document.activeElement === document.body)
+        trigger?.focus({preventScroll:true});
+    };
+  }, [mobile]);
   useEffect(() => {
     if (focusSearch && current() === "Discover") searchBox.current?.focus();
     const q = new URLSearchParams(location.search);
@@ -264,7 +280,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           results([x]);
           sourceSet("GitHub · " + x.repo);
           select(x);
-          if (innerWidth < 1051) pop("detail");
+          if (singleColumn()) pop("detail");
         })
         .catch((e) => err(e.message))
         .finally(() => wait(""));
@@ -291,8 +307,9 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     function hash() {
       pageSet(current());
       pop("");
-      menu(false);
-      search("");
+      if (!fullRail()) menu(false);
+      search(current() === "Discover" ? carry.current : "");
+      carry.current = "";
       err("");
       window.scrollTo(0, 0);
     }
@@ -303,7 +320,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           pop("command");
         }
       }
-      if (e.key === "Escape") menu(false);
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) menu(false);
     }
     addEventListener("hashchange", hash);
     addEventListener("keydown", keys);
@@ -315,7 +332,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
   function nav(n) {
     location.hash = encodeURIComponent(n);
     pageSet(n);
-    menu(false);
+    if (!fullRail()) menu(false);
     pop("");
     search("");
     err("");
@@ -352,7 +369,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
   function open(x) {
     select(x);
     document.querySelector(".desktop")?.scrollTo(0, 0);
-    if (innerWidth < 1051 || !["Discover", "Saved"].includes(page))
+    if (singleColumn() || !["Discover", "Saved"].includes(page))
       pop("detail");
   }
   function explore(repo, path = "") {
@@ -360,7 +377,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     nav("Explore");
   }
   function personalize() {
-    menu(false);
+    if (!fullRail()) menu(false);
     pop("profile");
   }
   useEffect(() => {
@@ -410,8 +427,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       err("");
     }
     try {
-      const language =
-        f.language === "All" ? person?.language || stack : f.language;
+      const language = f.language || "All";
       const params = new URLSearchParams({
         language,
         mode: f.scope,
@@ -430,7 +446,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         ...normalize(
           x,
           x.repositoryHealth?.repository?.language ||
-            (f.target ? "Unspecified" : language),
+            (language === "All" ? "Unspecified" : language),
         ),
         guest: !person,
         matchedFor: person?.analysis?.profile?.username,
@@ -440,7 +456,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         return;
       }
       const stamp = Date.parse(data.fetchedAt);
-      const label = "GitHub · " + (f.target || language) +
+      const label = "GitHub · " + [f.target, language === "All" ? "All languages" : language].filter(Boolean).join(" · ") +
         (Number.isFinite(stamp) ? " · " + new Date(stamp).toLocaleString([], {
           month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
         }) : "");
@@ -498,7 +514,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     } catch (e) {
       if (id !== generation.current) return;
       if (background) setNotice((e.retryAt ? e.message : "GitHub unavailable.") + " Keeping the current list.");
-      else err(e.message + " Previous results retained.");
+      else if (current() === "Discover") err(e.message + " Previous results retained.");
     } finally {
       if (id === generation.current) {
         if (background) setChecking(false);
@@ -597,7 +613,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
       (isSaved ||
         filter.language === "All" ||
         !x.snapshot ||
-        x.lang === filter.language) &&
+        x.lang?.toLowerCase() === filter.language.toLowerCase()) &&
       (!isSaved || savedScope === "All" ||
         (savedScope === "Tracked" ? Boolean(db.board[x.id]) : !db.board[x.id])) &&
       (isSaved || !age || (ageDays(x) ?? Infinity) < age) &&
@@ -672,18 +688,15 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         (mobile ? "mobile" : "")
       }
     >
-      {mobile && (
-        <button
-          className="veil"
-          aria-label="Close navigation"
-          onClick={() => menu(false)}
-        />
-      )}
-      <aside>
+      <aside id="site-navigation" aria-label="Navigation">
+        <div className="rail-top">
         <button className="brand" onClick={() => nav("Home")}>
           <Stamp />
           Contribly
         </button>
+          <button className="rail-close" aria-label="Close navigation" onClick={() => menu(false)}><X /></button>
+        </div>
+        <div className="rail-links">
         {groups.map(([heading, ...links]) => (
           <div key={heading} className="navgroup">
             {heading && <small>{heading}</small>}
@@ -701,6 +714,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             ))}
           </div>
         ))}
+        </div>
         <footer>
           <button
             onClick={() => nav("Settings")}
@@ -736,7 +750,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 onClick={() => nav(name)}>{name}</button>
             ))}
           </nav>
-          <button className="directory" aria-label="Toggle navigation"
+          <button className="directory" aria-controls="site-navigation" aria-label="Toggle navigation"
             aria-expanded={mobile} onClick={() => menu(!mobile)}>
             <Menu /><span>Menu</span>
           </button>
@@ -757,9 +771,14 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
               ref={searchBox}
               aria-label="Search issues"
               value={query}
-              placeholder="Search issues..."
-              onFocus={() => {
-                if (!["Discover", "Saved"].includes(page)) nav("Discover");
+              placeholder={["Discover","Saved"].includes(page) ? "Search issues..." : "Search issues · Enter"}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !["Discover", "Saved"].includes(page)) {
+                  const term = query;
+                  nav("Discover");
+                  search(term);
+                  carry.current = term;
+                }
               }}
               onChange={(e) => { interacted.current = true; search(e.target.value); }}
             />
@@ -799,7 +818,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           )}
           {page === "Discover" ? (
             <section className="sky">
-              <Landscape dark={dark} />
+              <Orbit dark={dark} />
               <h1>Discover <em>issues</em><span aria-hidden="true">.</span></h1>
               <p>{profile
                 ? "Showing opportunities for @" + profile.analysis.profile.username
@@ -871,7 +890,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 <path className="trail-line" d="M0 94 Q52 51 118 82 T233 40 L286 17"/>
                 <circle cx="233" cy="40" r="6" />
               </svg>
-              <button
+              {["Home", "Learn"].includes(page) && <button
                 className="primary"
                 disabled={!!busy}
                 onClick={personalize}
@@ -880,7 +899,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 {profile
                   ? "@" + profile.analysis.profile.username
                   : "Analyze profile"}
-              </button>
+              </button>}
             </div>
           )}
           {(busy || error) && (
@@ -1095,10 +1114,10 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             <button key={title} aria-current={page === title ? "page" : undefined}
               onClick={() => nav(title)}><Icon />{title}</button>
           ))}
-        <button onClick={() => menu(true)} aria-expanded={mobile}><Menu />More</button>
+        <button onClick={() => menu(!mobile)} aria-controls="site-navigation" aria-expanded={mobile}><Menu />More</button>
       </nav>
       {modal && (
-        <Dialog close={() => pop("")}>
+        <Dialog key={modal} label={modal} labelId={modal === "filter" ? "filter-title" : undefined} close={() => pop("")}>
           {modal === "command" ? (
             <Palette a={a} paths={paths} />
           ) : modal === "signin" ? (
@@ -1123,7 +1142,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                   autoFocus
                   value={name}
                   onChange={(e) => type(e.target.value)}
-                  pattern="[a-zA-Z0-9-]{1,39}"
+                  pattern={String.raw`[a-zA-Z0-9\-]{1,39}`}
                   placeholder="sahillshah"
                 />
               </label>
@@ -1143,86 +1162,15 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
             {auth.enabled && !auth.user && !base && <AccountLogin />}
             </>
           ) : (
-            <form
-              className="form"
-              onSubmit={(e) => {
-                e.preventDefault();
+            <IssueFilters initial={draft} defaults={clean} busy={busy} snapshot={source.startsWith("Snapshot")}
+              submit={values => { pop(""); refresh(values); }}
+              local={values => {
+                invalidate();
+                scopeSet("All issues");
+                setFilter({ ...filter, level: values.level,
+                  language: source.startsWith("Snapshot") ? values.language : filter.language });
                 pop("");
-                refresh(draft);
-              }}
-            >
-              <h2>Filter issues</h2>
-              {Object.entries({
-                language: ["All", ...languages],
-                level: ["All", "easy", "medium", "hard"],
-                scope: ["latest", "popular", "gsoc"],
-                experience: ["all", "beginner", "intermediate", "advanced"],
-              }).map(([k, values]) => (
-                <label key={k}>
-                  {k}
-                  <select
-                    value={draft[k]}
-                    onChange={(e) => edit({ ...draft, [k]: e.target.value })}
-                  >
-                    {values.map((v) => (
-                      <option value={v} key={v}>
-                        {{
-                          latest: "All GitHub",
-                          popular: "Big projects",
-                          gsoc: "GSoC shortlist",
-                        }[v] || v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <label>
-                Target organization or repository
-                <input
-                  value={draft.target}
-                  onChange={(e) => edit({ ...draft, target: e.target.value })}
-                  placeholder="vercel or vercel/next.js"
-                />
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={draft.unassigned}
-                  onChange={() =>
-                    edit({ ...draft, unassigned: !draft.unassigned })
-                  }
-                />
-                Unassigned with no linked PR
-              </label>
-              <button className="primary" disabled={!!busy}>
-                Search GitHub
-              </button>
-              <p>
-                All languages uses {profile?.language || stack} for live search.
-                A target overrides the source.
-              </p>
-              <button
-                className="btn"
-                type="button"
-                onClick={() => {
-                  scopeSet("All issues");
-                  setFilter({
-                    ...filter,
-                    level: draft.level,
-                    language: source.startsWith("Snapshot")
-                      ? draft.language
-                      : filter.language,
-                  });
-                  pop("");
-                }}
-              >
-                Filter loaded issues by difficulty
-                {source.startsWith("Snapshot") ? " and language" : ""}
-              </button>
-              <button type="button" onClick={() => edit(clean)}>
-                Reset form
-              </button>
-            </form>
+              }}/>
           )}
         </Dialog>
       )}

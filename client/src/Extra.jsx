@@ -4,6 +4,9 @@ import { Team } from "./Team";
 export function Palette({ a, paths }) {
   const [q, set] = useState(""),
     [index, choose] = useState(0);
+  useEffect(() => {
+    document.querySelector("dialog .quick button.active")?.scrollIntoView({block:"nearest"});
+  }, [index]);
   const commands = [
     ...paths.map((name) => [name, () => a.nav(name)]),
     ["Analyze profile", a.personalize],
@@ -124,7 +127,7 @@ function Data({ path, children }) {
   }, [path, count]);
   if (state.error)
     return (
-      <div className="signal">
+      <div className="signal request-failure" role="alert">
         <p>{state.error}</p>
         <button className="btn" onClick={() => retry(count + 1)}>
           Retry
@@ -134,7 +137,7 @@ function Data({ path, children }) {
   return state.data ? (
     children(state.data)
   ) : (
-    <div className="skeleton" aria-label="Loading results" />
+    <div className="skeleton" role="status" aria-label="Loading results" />
   );
 }
 function Results({ items }) {
@@ -153,10 +156,10 @@ function Results({ items }) {
     <p>No matching public records found.</p>
   );
 }
-function Metrics({ d }) {
+function Metrics({ d, compact }) {
   return (
     <div className="signal">
-      <h3>{d.repo}</h3>
+      {!compact && <h3>{d.repo}</h3>}
       <p>
         {d.activity} ·{" "}
         {d.days === null
@@ -214,45 +217,48 @@ export function Signals({ x }) {
   );
 }
 function Compare() {
-  const [names, set] = useState("vitejs/vite, vercel/next.js"),
-    [list, run] = useState([]);
+  const [names, set] = useState(["vitejs/vite", "vercel/next.js"]);
+  const [list, run] = useState([]);
+  const [error, report] = useState("");
+  function submit(e) {
+    e.preventDefault();
+    const repos = names.flatMap(n => n.split(",")).map(n => n.trim()
+      .replace(/^https?:\/\/github\.com\//i,"").replace(/\/$/,"").replace(/\.git$/i,"")).filter(Boolean);
+    if (repos.length < 2 || repos.length > 3) return report("Choose two or three repositories.");
+    if (repos.some(n => !/^[\w-]+\/[\w.-]+$/.test(n) || n.includes("..")))
+      return report("Use owner/repository or paste a GitHub repository URL.");
+    if (new Set(repos.map(n => n.toLowerCase())).size !== repos.length)
+      return report("Choose different repositories to compare.");
+    set(repos);
+    report("");
+    run(repos);
+  }
   return (
     <>
-      <form
-        className="inline"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(
-            [
-              ...new Set(
-                names
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              ),
-            ].slice(0, 3),
-          );
-        }}
-      >
-        <input
-          aria-label="Repositories"
-          required
-          value={names}
-          pattern={"[a-zA-Z0-9_., \\x2f\\x2d]+"}
-          onChange={(e) => set(e.target.value)}
-        />
-        <button className="primary">Compare</button>
+      <form className="compare-form panel" onSubmit={submit}>
+        <div className="repo-fields">
+          {names.map((name,i) => <label key={i}>Repository {i+1}
+            <input value={name} placeholder="owner/repository" maxLength={500}
+              onChange={e => {set(names.map((n,k)=>k===i?e.target.value:n));report("");run([]);}}/>
+          </label>)}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="actions wrap">
+          <button type="button" className="btn" onClick={()=>{
+            set(names.length===2 ? [...names,""] : names.slice(0,2));report("");run([]);
+          }}>{names.length===2 ? "+ Add repository" : "Remove third repository"}</button>
+          <button className="primary">Compare</button>
+        </div>
       </form>
-      <p>
-        Enter up to three comma-separated owner/repository names. Reply rate
-        samples up to eight issues and 50 comments per thread. A project without
-        a push for 180 days is marked dormant.
-      </p>
+      <details className="sample-info"><summary>How these metrics work</summary>
+        <p>Reply rates sample up to eight issues and 50 comments per thread. Projects with no pushes for 180 days are marked dormant.</p>
+      </details>
       <div className="cards">
         {list.map((s) => (
           <section key={s} className="panel">
+            <div className="repo-caption">{s}</div>
             {/^[\w-]+\/[\w.-]+$/.test(s) && !s.includes("..") ? (
-              <Data path={"signals/repo/" + s}>{(d) => <Metrics d={d} />}</Data>
+              <Data path={"signals/repo/" + s}>{(d) => <Metrics d={d} compact />}</Data>
             ) : (
               <p>Use owner/repository for {s}.</p>
             )}
@@ -311,9 +317,9 @@ function Portfolio({ a }) {
               Copy profile link
             </button>
           </div>
-          <p>{msg}</p>
+          {msg && <p role="status">{msg}</p>}
           <p>Public merged PRs · up to 30 from GitHub</p>
-          <Data path={"signals/portfolio/" + user}>
+          <Data key={user} path={"signals/portfolio/" + user}>
             {(list) => <Results items={list} />}
           </Data>
         </section>
@@ -334,6 +340,7 @@ function Opportunities() {
         }).map(([k, v]) => (
           <button
             key={k}
+            aria-pressed={k === kind}
             className={k === kind ? "primary" : "btn"}
             onClick={() => set(k)}
           >
@@ -345,7 +352,7 @@ function Opportunities() {
         Open GitHub issues matching labels or titles. Verify eligibility, dates
         and payment terms with each project.
       </p>
-      <Data path={"signals/opportunities/" + kind}>
+      <Data key={kind} path={"signals/opportunities/" + kind}>
         {(list) => <Results items={list} />}
       </Data>
     </section>
@@ -399,7 +406,7 @@ export function Drafts({ a, x, ctx }) {
   return (
     <>
       <h4>Contribution drafts</h4>
-      <div className="actions wrap">
+      <div className="actions wrap draft-buttons">
         {["Ask maintainer", "PR description", "Test plan"].map((s, i) => (
           <button key={s} className="btn" onClick={() => draft(i)}>
             {s}
@@ -426,7 +433,7 @@ export function Drafts({ a, x, ctx }) {
           </button>
         </>
       )}
-      <p>{msg}</p>
+      {msg && <p role="status">{msg}</p>}
     </>
   );
 }

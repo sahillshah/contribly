@@ -218,6 +218,13 @@ const buildScopedQuery = (prefix, items, baseQuery) => {
   return current;
 };
 
+function languageToken(lang) {
+  if (lang === "all") return "";
+  if (!/^[\p{L}\p{N}.+#][\p{L}\p{N} .+#_*-]{0,59}$/u.test(lang))
+    throw Object.assign(Error("Invalid language"), { statusCode: 422 });
+  return "language:" + (lang.includes(" ") ? '"' + lang + '"' : lang);
+}
+
 const getPopularRepositories = async (language, label) => {
   const cleanLabel = String(label || "").toLowerCase();
   const cacheKey = `popular:repos:v3:${language}:${cleanLabel}`;
@@ -228,7 +235,7 @@ const getPopularRepositories = async (language, label) => {
       .slice(0, 10);
 
     const repoQualifiers = [
-      `language:${language}`,
+      ...(language === "all" ? [] : [languageToken(language)]),
       "stars:>=1000",
       "forks:>=150",
       "archived:false",
@@ -324,12 +331,14 @@ const searchIssues = async ({
     .replace(/^@/, "")
     .replace(/\/$/, "");
 
+  const token = languageToken(safeLanguage);
   const baseQuery = buildBaseQualifiers({
     label: safeLabel,
     unassignedOnly,
     noLinkedPr,
   });
 
+  const scoped = [baseQuery, token].filter(Boolean).join(" ");
   const defaultSort = safeMode !== "latest" && safeExp === "advanced" ? "reactions" : "updated";
 
   let searchPayload = { totalCount: 0, items: [] };
@@ -340,7 +349,7 @@ const searchIssues = async ({
     const qualifier = cleanTarget.includes("/")
       ? `repo:${cleanTarget}`
       : `org:${cleanTarget}`;
-    const query = `${qualifier} ${baseQuery}`;
+    const query = `${qualifier} ${scoped}`;
     searchPayload = await runIssueSearchQuery({
       query,
       page: safePage,
@@ -351,7 +360,9 @@ const searchIssues = async ({
     activeScope = "custom";
   } else if (safeMode === "gsoc") {
     const orgList =
-      GSOC_ORGS_BY_LANGUAGE[safeLanguage==="c++"?"cpp":safeLanguage] || GSOC_ORGS_BY_LANGUAGE.javascript;
+      Object.hasOwn(GSOC_ORGS_BY_LANGUAGE, safeLanguage === "c++" ? "cpp" : safeLanguage)
+        ? GSOC_ORGS_BY_LANGUAGE[safeLanguage === "c++" ? "cpp" : safeLanguage]
+        : Array.from(ALL_GSOC_ORGS);
 
     const batchSize = 5;
     const totalBatches = Math.ceil(orgList.length / batchSize);
@@ -362,7 +373,7 @@ const searchIssues = async ({
       batchIndex * batchSize + batchSize
     );
 
-    const query = buildScopedQuery("org", batchOrgs, baseQuery);
+    const query = buildScopedQuery("org", batchOrgs, scoped);
     searchPayload = await runIssueSearchQuery({
       query,
       page: githubPage,
@@ -379,7 +390,7 @@ const searchIssues = async ({
         unassignedOnly,
         noLinkedPr,
       });
-      const relaxedQuery = buildScopedQuery("org", batchOrgs, relaxedBase);
+      const relaxedQuery = buildScopedQuery("org", batchOrgs, [relaxedBase, token].filter(Boolean).join(" "));
       searchPayload = await runIssueSearchQuery({
         query: relaxedQuery,
         page: githubPage,
@@ -411,7 +422,7 @@ const searchIssues = async ({
       });
 
       if (searchPayload.items.length === 0) {
-        const globalQuery = `${baseQuery} language:${safeLanguage}`;
+        const globalQuery = scoped;
         searchPayload = await runIssueSearchQuery({
           query: globalQuery,
           page: safePage,
@@ -422,7 +433,7 @@ const searchIssues = async ({
 
       hasMore = safePage < totalBatches * 2;
     } else {
-      const query = `${baseQuery} language:${safeLanguage}`;
+      const query = scoped;
       searchPayload = await runIssueSearchQuery({
         query,
         page: safePage,
@@ -433,7 +444,7 @@ const searchIssues = async ({
         safePage * safePerPage < Math.min(searchPayload.totalCount, 100);
     }
   } else {
-    const query = `${baseQuery} language:${safeLanguage}`;
+    const query = scoped;
     searchPayload = await runIssueSearchQuery({
       query,
       page: safePage,

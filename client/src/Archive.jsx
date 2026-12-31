@@ -33,7 +33,7 @@ export function Orgs({ a }) {
     );
   return (
     <>
-      <div className="inline">
+      <div className="inline archive-tools">
         <select
           aria-label="Program year"
           className="btn"
@@ -48,14 +48,14 @@ export function Orgs({ a }) {
         </select>
         <input
           aria-label="Search archive"
-          placeholder="Organization, mentor, project or technology"
+          type="search" placeholder="Search projects, mentors or tech"
           value={query}
           onChange={(e) => {
             type(e.target.value);
             more(15);
           }}
         />
-        <button className="btn" onClick={() => toggle(!only)}>
+        <button className="btn" aria-pressed={only} onClick={() => {toggle(!only);more(15);}}>
           {only ? "Show all" : "Shortlist"}
         </button>
       </div>
@@ -66,6 +66,12 @@ export function Orgs({ a }) {
         {items.reduce((n, o) => n + o.projects.length, 0)} projects · Google
         Summer of Code archive, December 2026. Mentor names refer to that year.
       </p>}
+      {season?.year === year && !season.failed && !items.length && <section className="panel" role="status">
+        <h3>{only && !q ? "No saved organizations for " + year : "No organizations match"}</h3>
+        <p>{only ? "Browse all organizations and use Save to build your shortlist." : "Try a shorter search or choose another year."}</p>
+        <button className="btn" onClick={()=>{type("");toggle(false);more(15);}}>Show all organizations</button>
+      </section>}
+      <div className="catalog">
       {items.slice(0, limit).map((o) => {
         const repo = String(o.source).match(
           /^https:\/\/github.com\/([\w-]+\/[\w.-]+)\/?$/i,
@@ -76,6 +82,7 @@ export function Orgs({ a }) {
               <h3>{o.name}</h3>
               <button
                 className="btn"
+                aria-pressed={o.pinned}
                 onClick={() =>
                   a.change("stars", (list) =>
                     o.pinned
@@ -132,6 +139,7 @@ export function Orgs({ a }) {
           </section>
         );
       })}
+      </div>
       {limit < items.length && (
         <button className="btn" onClick={() => more(limit + 15)}>
           More organizations
