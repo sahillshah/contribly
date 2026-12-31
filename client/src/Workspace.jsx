@@ -1,3 +1,4 @@
+import { decide, notice } from "./Feedback";
 import React, { useState, useEffect } from "react";
 import { api } from "./data";
 export const stages = [
@@ -77,13 +78,15 @@ export function Track({ item: x, board, update }) {
         </>
       )}
       <button
-        onClick={() => {
-          if (confirm("Remove this tracker entry and its notes?"))
+        onClick={async () => {
+          if (await decide("Remove from tracker?", x.title + " and its tracking notes will be removed. The GitHub issue stays unchanged.", "Remove entry")) {
             update((old) => {
               const next = { ...old };
               delete next[x.id];
               return next;
             });
+            notice("Removed from tracker.");
+          }
         }}
       >
         Remove from tracker

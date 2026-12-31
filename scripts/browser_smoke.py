@@ -18,6 +18,7 @@ def exercise(browser, root, width):
     page.on("pageerror", lambda err: errors.append(str(err)))
 
     signed = False
+    deleted = []
 
     def respond(route):
         url = route.request.url
@@ -26,12 +27,21 @@ def exercise(browser, root, width):
         if "/api/github/issues?" in url:
             fetches.append(url)
             return route.fulfill(status=429, headers={"Retry-After": "120"}, json={"success": False})
+        if signed and "/api/auth/team" in url:
+            if route.request.post_data:
+                deleted.append(route.request.post_data_json)
+            board = dict(name="Trail", _id="test", owner="72", members=[dict(login="fixture")], cards=[])
+            return route.fulfill(json={"success": True, "data": [] if deleted else [board]})
         if signed and "/api/auth/me" in url:
             return route.fulfill(json={"success": True, "data": {"enabled": True, "user": {"login": "fixture", "id": 72}}})
         if signed and "/api/studio/capabilities" in url:
             return route.fulfill(json={"success": True, "data": {"db": True}})
         if signed and "/api/auth/workspace" in url:
             return route.fulfill(status=503, json={"success": False, "message": "Offline"})
+        if "/api/signals/opportunities/" in url or "/api/signals/portfolio/" in url:
+            return route.fulfill(json={"success": True, "data": []})
+        if "/api/studio/calendar/" in url:
+            return route.fulfill(json={"success": True, "data": []})
         if "/api/" in url:
             return route.fulfill(json={"success": True, "data": {}})
         if "season-" in url:
@@ -69,6 +79,52 @@ def exercise(browser, root, width):
     page.get_by_role("button", name="Save issue", exact=True).first.click()
     page.get_by_text("Cloud sync paused.", exact=False).first.wait_for(timeout=12000)
     page.get_by_role("button", name="Unsave issue", exact=True).first.wait_for()
+    assert not errors, errors
+    page.get_by_role("button", name="Filters", exact=True).click()
+    language = page.get_by_role("combobox", name="Language", exact=True)
+    language.fill("Kot")
+    page.get_by_role("option", name="Kotlin", exact=True).click()
+    assert language.input_value() == "Kotlin"
+    language.fill("Crystal")
+    language.press("Enter")
+    assert language.input_value() == "Crystal"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+k")
+    page.locator("dialog .quick input").wait_for()
+    page.keyboard.type("Team")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="Delete board", exact=True).click()
+    page.locator(".decision").wait_for()
+    assert page.evaluate("document.activeElement.innerText") == "Cancel"
+    page.keyboard.press("Escape")
+    page.locator(".decision").wait_for(state="hidden")
+    assert not deleted
+    page.get_by_role("button", name="Delete board", exact=True).click()
+    page.locator(".decision .danger-action").click()
+    page.get_by_text("Board deleted.", exact=True).wait_for()
+    assert deleted == [{"action":"delete","id":"test"}] and not errors, errors
+    page.goto(root + "/#Compare")
+    page.get_by_label("Repository 2").fill("Vitejs/Vite")
+    page.locator(".compare-form .primary").click()
+    page.locator(".compare-form [role=alert]").wait_for()
+    page.get_by_text("+ Add repository", exact=True).click()
+    page.get_by_label("Repository 3").wait_for()
+    page.goto(root + "/#Notifications")
+    page.get_by_label("Watch a repository, language or keyword").fill("Kotlin")
+    page.get_by_role("button", name="Watch", exact=True).click()
+    page.get_by_role("button", name="Stop watching Kotlin").click()
+    if width > 1050:
+        page.locator(".directory").click()
+        assert not page.locator("main").evaluate("el => el.inert")
+        page.locator(".search input").fill("CSS")
+        page.locator(".search input").fill("")
+    for name in ("Home", "Discover", "Explore", "Compare", "Opportunities", "GSoC",
+                 "My work", "Tracker", "Team", "Saved", "Portfolio", "Analytics",
+                 "Learn", "Notifications", "Settings"):
+        page.evaluate("name => location.hash = name", name)
+        page.locator(f'article[data-view="{name}"]').wait_for()
+        page.evaluate("() => document.fonts.ready")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name, width)
     assert not errors, errors
     page.close()
     print("Browser checks passed at", width)

@@ -1,3 +1,5 @@
+import "./workspace-polish.css";
+import { decide, notice } from "./Feedback";
 import { Milestones, Monitor } from "./Extra";
 const Orgs = React.lazy(() =>
   import("./Archive").then((m) => ({ default: m.Orgs })),
@@ -54,6 +56,8 @@ function Explore({ a }) {
     if (!repos.has(issue.repo)) repos.set(issue.repo, new Map());
     repos.get(issue.repo).set(issue.id, issue);
   }
+  const term = text.trim().replace(/^https?:\/\/github\.com\//i, "").toLowerCase();
+  const matches = [...repos].filter(([name]) => name.toLowerCase().includes(term));
   function submit(e) {
     e.preventDefault();
     const r = text
@@ -70,13 +74,13 @@ function Explore({ a }) {
   }
   return (
     <>
-      <form className="inline" onSubmit={submit}>
+      <form className="inline repo-search" onSubmit={submit}>
         <input
-          placeholder="owner/repository or GitHub URL"
+          type="search" placeholder="Filter by name or paste a GitHub URL"
           required
           aria-label="Repository"
           value={text}
-          onChange={(e) => input(e.target.value)}
+          onChange={(e) => {input(e.target.value); err("");}}
         />
         <button className="primary">
           Explore <ArrowRight />
@@ -85,7 +89,8 @@ function Explore({ a }) {
       {!repo && repos.size > 0 && (
         <section className="repo-index">
           <h3>From your bookmarks and feed</h3>
-          {[...repos].map(([name, issues]) => (
+          {!matches.length && <p role="status">No matches in your feed. Enter owner/repository and select Explore to open a public project.</p>}
+          {matches.map(([name, issues]) => (
             <button key={name} onClick={() => { input(name); a.explore(name); }}>
               <Mark repo={name} />
               <span>{name}</span>
@@ -184,7 +189,9 @@ function Board({ a, rows }) {
     } catch { return "List"; }
   });
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("");
   const visible = rows.filter(({ issue, notes, stage }) =>
+    (!filter || filter === stage) &&
     [issue.repo, issue.title, "#" + issue.num, notes, stage].join(" ")
       .toLowerCase().includes(query.trim().toLowerCase()));
   function stagePicker(x, stage) {
@@ -210,12 +217,16 @@ function Board({ a, rows }) {
             }}>{name}</button>
           ))}
         </div>
-        <span aria-live="polite">{visible.length} of {rows.length}</span>
+        <select disabled={!rows.length} aria-label="Filter by stage" value={filter} onChange={e=>setFilter(e.target.value)}>
+          <option value="">All stages</option>
+          {stages.map(stage=><option key={stage}>{stage}</option>)}
+        </select>
+        <span aria-live="polite">{visible.length} of {rows.length} {rows.length === 1 ? "task" : "tasks"}</span>
         <input type="search" placeholder="Search tasks and notes" aria-label="Search tracker"
           value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       {!rows.length ? <Start a={a} /> : !visible.length ? (
-        <button className="btn" onClick={() => setQuery("")}>No matches · Clear search</button>
+        <button className="btn" onClick={() => {setQuery("");setFilter("");}}>No matches · Clear filters</button>
       ) : layout === "List" ? (
         <div className="task-list">
           {visible.map(({ issue: x, stage, notes, steps }) => (
@@ -232,7 +243,7 @@ function Board({ a, rows }) {
           ))}
         </div>
       ) : (
-      <div className="board">
+      <div className="board" role="region" aria-label="Task stages" tabIndex={0}>
         {stages.map((s) => {
           const entries = visible.filter((r) => r.stage === s);
           return (
@@ -266,7 +277,7 @@ function Board({ a, rows }) {
                   {stagePicker(x, s)}
                 </div>
               ))}
-              {!entries.length && <div className="slot">Drop here</div>}
+              {!entries.length && <div className="slot">{filter && filter !== s ? "Move to " + s : "Drop here"}</div>}
             </section>
           );
         })}
@@ -292,7 +303,7 @@ function Stats({ data }) {
       {Object.entries(data).map(([s, n]) => (
         <div key={s}>
           <p>{s}</p>
-          <h1>{n}</h1>
+          <h1>{n ?? "—"}</h1>
         </div>
       ))}
     </div>
@@ -333,14 +344,15 @@ function Analytics({ a }) {
         ].map(([label, arr]) => (
           <div className="panel" key={label}>
             <h3>{label}</h3>
+            {!arr?.length && <p>No data in this sample.</p>}
             {arr?.slice(0, 12).map((r) => (
               <div key={r.skill}>
                 <div className="metric">
                   {r.skill} ·{" "}
                   {r.level || r.proficiency || r.repositories + " repos"}
-                  <b>{r.score ?? r.percentage}/100</b>
+                  <b>{r.percentage != null ? r.percentage+"%" : r.score != null ? r.score+"/100" : "—"}</b>
                 </div>
-                <progress max="100" value={r.score ?? r.percentage} />
+                <progress aria-label={r.skill} max="100" value={r.score ?? r.percentage ?? 0} />
               </div>
             ))}
           </div>
@@ -348,6 +360,7 @@ function Analytics({ a }) {
       </div>
       <div className="panel">
         <h3>Recent pull requests</h3>
+        {!depth?.pullRequests?.length && <p>No pull requests in this sample.</p>}
         {depth?.pullRequests?.map((r) => (
           <External key={r.url} url={r.url} cls="tree">
             {r.title} · {r.state}
@@ -375,6 +388,7 @@ function Learn({ a, rows }) {
           ? "Topics inferred from skill gaps in live results and technologies in saved snapshots."
           : "Starter practice from issue keywords. Analyze a profile for personalized skill gaps."}
       </div>
+      <div className="catalog">
       {[...map].slice(0, 10).map(([skill, x], i) => (
         <div className="panel" key={skill}>
           <div className="metric">
@@ -409,6 +423,7 @@ function Learn({ a, rows }) {
           })}
         </div>
       ))}
+      </div>
       {!map.size && (
         <p>
           No missing skills detected. Save a different issue to explore more
@@ -426,15 +441,19 @@ function Notices({ a }) {
         className="inline"
         onSubmit={(e) => {
           e.preventDefault();
-          if (keyword.trim())
-            a.change("watches", (w) => [...new Set([...w, keyword.trim()])]);
+          const term = keyword.trim();
+          if (!term) return notice("Enter a keyword, language or repository.");
+          if (a.watches.some(w=>w.toLowerCase()===term.toLowerCase()))
+            return notice("Already watching “" + term + "”.");
+          a.change("watches", w => [...w, term]);
+          notice("Watching “" + term + "”.");
           type("");
         }}
       >
         <input
           required
           maxLength="50"
-          placeholder="Watch a repository, language or keyword"
+          aria-label="Watch a repository, language or keyword" placeholder="Repo, language or keyword"
           value={keyword}
           onChange={(e) => type(e.target.value)}
         />
@@ -447,6 +466,7 @@ function Notices({ a }) {
         {a.watches.map((w) => (
           <button
             key={w}
+            aria-label={"Stop watching "+w}
             className="btn"
             onClick={() =>
               a.change("watches", (all) => all.filter((x) => x !== w))
@@ -461,10 +481,16 @@ function Notices({ a }) {
       </p>
       <div className="metric">
         <h3>New matches · {a.alerts.length}</h3>
-        <button className="btn" onClick={() => a.change("alerts", [])}>
+        <button className="btn" disabled={!a.alerts.length} onClick={async () => {
+          if (await decide("Clear inbox?", "Remove all current alerts. Your watchlist will stay active.", "Clear inbox")) {
+            a.change("alerts", []);
+            notice("Inbox cleared.");
+          }
+        }}>
           Clear inbox
         </button>
       </div>
+      {!a.alerts.length && <p role="status">{a.watches.length?"No new matches yet. Refresh Discover to check your watches.":"Add a watch above to start receiving matches."}</p>}
       <Alerts a={a} />
       {a.alerts.map((x) => (
         <Row key={x.id} a={a} x={x} />
@@ -501,11 +527,9 @@ function Settings({ a }) {
       if (download) {
         if (!remote.payload) return set("No cloud copy yet.");
         if (
-          !confirm(
-            "Replace your current workspace with the cloud version from " +
-              new Date(remote.updatedAt).toLocaleString() +
-              "?",
-          )
+          !await decide("Load cloud workspace?",
+            "The copy from " + new Date(remote.updatedAt).toLocaleString() +
+            " will replace this browser’s workspace. Export your local edits first if you want to keep them.", "Replace local copy")
         )
           return;
         a.write({ history: {}, ...JSON.parse(remote.payload) });
@@ -517,9 +541,9 @@ function Settings({ a }) {
     }
   }
   return (
-    <>
+    <div className="preferences">
       <div className="panel">
-        <h3>Contribly account</h3>
+        <h3>Account & connections</h3>
         <a href="/privacy">Privacy and data controls</a>
         {a.auth.user ? (
           <>
@@ -612,17 +636,16 @@ function Settings({ a }) {
                 </>
               )}
               <button
-                className="btn"
+                className="btn risk-action"
                 onClick={async () => {
                   if (
-                    confirm(
-                      "Delete your cloud workspace, owned team boards and subscriptions, leave all teams and sign out?",
-                    )
+                    await decide("Delete cloud data?",
+                      "This permanently deletes your cloud workspace, boards you own and subscriptions. You’ll leave shared teams and sign out.", "Delete cloud data")
                   ) {
                     const r = await fetch("/api/auth/workspace", {
                       method: "DELETE",
-                    });
-                    if (r.ok) {
+                    }).catch(() => null);
+                    if (r?.ok) {
                       a.cloud.enable(false);
                       localStorage.removeItem("base:" + a.auth.user.id);
                       localStorage.removeItem("version:" + a.auth.user.id);
@@ -631,18 +654,15 @@ function Settings({ a }) {
                   }
                 }}
               >
-                Delete cloud copy
+                Delete cloud data
               </button>
             </>
           )}
           <button
-            className="btn"
-            onClick={() => {
-              if (
-                confirm(
-                  "Clear this browser workspace, including notes and saved issues?",
-                )
-              ) {
+            className="btn risk-action"
+            onClick={async () => {
+              if (await decide("Clear this browser’s data?",
+                "Saved issues, notes and tracker entries will be removed from this browser. Cloud sync will be paused.", "Clear local data")) {
                 a.cloud.enable(false);
                 localStorage.removeItem("base:" + a.auth.user?.id);
                 localStorage.removeItem("version:" + a.auth.user?.id);
@@ -656,7 +676,7 @@ function Settings({ a }) {
             Clear local data
           </button>
         </div>
-        <p>{msg}</p>
+        {msg && <p role="status">{msg}</p>}
       </div>
       <div className="panel">
         <h3>Appearance</h3>
@@ -664,7 +684,7 @@ function Settings({ a }) {
           Switch to {a.dark ? "light" : "dark"} theme
         </button>
       </div>
-    </>
+    </div>
   );
 }
 function Activity({ rows, open }) {
@@ -795,7 +815,7 @@ function Watchlist({a}) {
       type("");
     }}>
       <input aria-label="Repository to watch" required maxLength={140}
-        pattern={String.raw`[a-zA-Z0-9_\-]+/[a-zA-Z0-9_.\-]+`} title="Use owner/repository"
+        pattern={String.raw`[a-zA-Z0-9_\-]+\/[a-zA-Z0-9_.\-]+`} title="Use owner/repository"
         value={repo} onChange={e=>type(e.target.value.trim())} placeholder="owner/repository" />
       <button className="btn">Watch</button>
     </form>
@@ -849,7 +869,7 @@ function Home({a,rows,recent,candidate,prefs,setPrefs}) {
       </div>
       <div className="trail-side">
         {user && <PublicActivity user={user}/>}
-        {skills.length>0 && <section><h3>Top skills</h3><p>{skills.join(" · ")}</p></section>}
+        {skills.length>0 && <section><h3>Top skills</h3><ul className="crew">{skills.map(skill=><li key={skill}>{skill}</li>)}</ul></section>}
         <Watchlist a={a}/>
         <Activity rows={rows} open={a.open}/>
       </div>
