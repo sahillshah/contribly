@@ -32,11 +32,16 @@ async function evidenceFor(language, repository, load) {
   const manifests = await Promise.all(paths.map(load)),
     technologyEvidence = [];
   for (const name of names) {
+    const pattern = name === "qt" ? "qt[56]?" : name;
+    const dependency = new RegExp(
+      "(?:^|[^a-z0-9])" + pattern + "(?:[^a-z0-9]|$)",
+      "i",
+    );
     const evidence = manifests
       .filter(
         (file) =>
           file &&
-          new RegExp("(?:^|[^a-z0-9])" + name + "(?:[^a-z0-9]|$)", "i").test(
+          dependency.test(
             file.content.replace(/^\s*#.*$/gm, ""),
           ),
       )
