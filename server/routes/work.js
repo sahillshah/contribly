@@ -15,6 +15,18 @@ function valid(req, res, next) {
   req.basePath = "/repos/" + owner + "/" + repo;
   next();
 }
+function assignmentSignal(policy) {
+  if (!policy) return "Unknown";
+  if (/\b(?:do not|don't|never|must not|cannot|can't)\b.*\bwithout (?:being assigned|assignment)\b/i.test(policy))
+    return "Likely required";
+  if (/\b(?:no assignment|assignment is (?:optional|not required)|(?:do not|don't) need to be assigned)\b/i.test(policy))
+    return "May be optional";
+  if (/\b(?:must|required|wait for|be assigned before|assignment before)\b/i.test(policy))
+    return "Likely required";
+  if (/\b(?:can|may)\b.*\bwithout (?:being assigned|assignment)\b/i.test(policy))
+    return "May be optional";
+  return "Check guidelines";
+}
 function assess(issue, comments, events, guide) {
   const claims = comments?.filter((c) =>
     /\b(assign me|assign this to me|i(?:'d like to| am| will) work on|can i (?:take|work on))\b/i.test(
@@ -52,13 +64,7 @@ function assess(issue, comments, events, guide) {
               : "Unassigned · confirm with maintainer",
     assignees: (issue.assignees || []).map((u) => u.login),
     people,
-    assignment: !policy
-      ? "Unknown"
-      : /no assignment|without (?:being )?assigned|do not need/i.test(policy)
-        ? "May be optional"
-        : /must|required|wait for|before/i.test(policy)
-          ? "Likely required"
-          : "Check guidelines",
+    assignment: assignmentSignal(policy),
     claims: claims ?? null,
     pr: pr ?? null,
     policy: policy || null,
