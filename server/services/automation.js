@@ -53,9 +53,13 @@ async function scan(db, api = githubApi, offset = 0) {
           (_, i) => list[(offset * size + i) % list.length],
         );
   for (const row of rotate(
-    Object.values(db.board || {}).filter((r) => r.pr),
+    Object.values(db.board || {}).filter((r) => r?.pr),
     10,
   )) {
+    if (typeof row.pr !== "string" || typeof row.issue?.repo !== "string") {
+      warnings.push("PR");
+      continue;
+    }
     const link = row.pr
       .trim()
       .match(/^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/(\d+)\/?$/);
