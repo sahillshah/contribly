@@ -62,3 +62,58 @@
   .session-state > span {animation:session-spin .85s linear infinite}
 }
 @keyframes session-spin {to{transform:rotate(1turn)}}
+
+/* Issue reader — reserve space on both sides, including classic scrollbars. */
+@media(min-width:1051px){
+  .shell .split:not(.reading):has(.feed .issue) {grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+  .shell .split .desktop {
+    padding-inline:clamp(18px,2vw,34px);
+    scrollbar-gutter:stable;
+    scroll-padding-block:18px;
+    max-height:calc(100dvh - 12px);
+  }
+  .shell .split .left {padding-right:clamp(18px,2vw,34px)}
+  .shell .split .feedbar {flex-wrap:wrap;gap:5px;padding-block:10px}
+  .shell .desktop .detail .pad {padding:22px 2px 48px}
+  .shell .desktop .detail .pad h2 {font-size:clamp(24px,1.88vw,32px);line-height:1.2;letter-spacing:-.024em;margin:14px 0 22px;text-wrap:balance}
+}
+@media(min-width:1051px) and (max-width:1289px){
+  .shell.mobile .split:not(.reading):has(.feed .issue) {grid-template-columns:minmax(0,1fr)}
+}
+.shell .issue-reader {container-type:inline-size;overflow-wrap:anywhere}
+.shell .issue-reader .pad > .meta {flex-wrap:wrap;line-height:1.55}
+.shell .issue-reader .pad > .actions {display:grid;grid-template-columns:1.35fr 1fr;gap:10px}
+.shell .issue-reader .pad > .actions > * {justify-content:center;min-width:0;white-space:normal;min-height:42px;height:auto;padding:9px 6px}
+.shell .issue-reader .pad .tabs {
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;
+  margin:22px 0 24px;padding:4px;border:1px solid var(--line);
+  background:var(--soft);border-radius:9px;overflow:visible;
+}
+.shell .issue-reader .pad .tabs button {
+  justify-content:center;font-size:13px;font-weight:520;min-width:0;
+  padding:0 3px;height:36px;border:1px solid transparent;border-radius:6px;
+}
+.shell .issue-reader .pad .tabs button:hover {color:var(--txt);background:var(--paper)}
+.shell .issue-reader .pad .tabs button.active {color:var(--accent);background:var(--paper);border-color:var(--line);box-shadow:0 1px 3px #0001}
+.shell .issue-reader .ask-space > h4 {font-size:18px;letter-spacing:-.025em;margin:0 0 7px}
+.shell .issue-reader .ask-privacy {font-size:13px;line-height:1.55;color:var(--muted);margin:0 0 15px}
+.shell .ask-space textarea {display:block;width:100%;max-width:100%;min-height:100px;resize:vertical;line-height:1.55;padding:14px;margin:0 0 14px}
+.shell .ask-space form {margin-bottom:24px}
+.shell .ask-space .assistant-opt {font-size:13px;line-height:1.5;margin:14px 0 18px}
+.shell .ask-space form .primary {min-width:110px;justify-content:center}
+.shell .ask-tool {margin:0;border-top:1px solid var(--line);padding:0}
+.shell .ask-tool summary {cursor:pointer;font-size:14px;font-weight:600;padding:17px 2px;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.shell .ask-tool summary:after {content:"+";color:var(--muted);font-size:18px}
+.shell .ask-tool[open] summary:after {content:"−"}
+.shell .ask-tool[open] {padding-bottom:16px}
+.shell .ask-tool .draft-buttons {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));margin-top:0}
+.shell .ask-tool .btn {justify-content:center;white-space:normal;min-height:40px;height:auto}
+.shell .ask-space .plan-link {border-top:1px solid var(--line);width:100%;padding:17px 2px;color:var(--muted);justify-content:space-between;font-size:14px}
+@container (max-width:430px){
+ .shell .issue-reader .pad .tabs {display:flex;flex-wrap:wrap;gap:4px}
+ .shell .issue-reader .pad .tabs button {flex:1 1 28%;font-size:13px}
+ .shell .issue-reader .pad h2 {font-size:24px;line-height:1.2}
+}
+@container (max-width:340px){
+ .shell .issue-reader .pad > .actions {grid-template-columns:1fr}
+}
