@@ -405,7 +405,6 @@ export function Drafts({ a, x, ctx }) {
   }
   return (
     <>
-      <h4>Contribution drafts</h4>
       <div className="actions wrap draft-buttons">
         {["Ask maintainer", "PR description", "Test plan"].map((s, i) => (
           <button key={s} className="btn" onClick={() => draft(i)}>

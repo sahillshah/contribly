@@ -1021,3 +1021,79 @@ article:not([data-view="Discover"]):not([data-view="Saved"]) .issue.sel {
   .shell .draft-buttons button {justify-content:center}
   .quick-langs button:last-child {display:none}
 }
+
+/* Keep the header and page on the same grid, including beside the open menu. */
+.shell main {
+  --page-limit: 1440px;
+  --page-edge: clamp(16px, 5.5%, 96px);
+  --page-inset: max(var(--page-edge), (100% - var(--page-limit)) / 2);
+  --section-pad: clamp(16px, 1.8vw, 28px);
+  --lift: 0 4px 16px rgb(0 0 0 / 5%);
+}
+.shell main > header { padding-inline: var(--page-inset); }
+.shell main > article[data-view] {
+  width: auto;
+  max-width: none;
+  margin-inline: var(--page-inset);
+}
+.shell main :is(.chapter, .sky) {
+  border-bottom: 0;
+  background-image: linear-gradient(90deg, transparent, var(--line) 8%, var(--line) 92%, transparent);
+  background-position: bottom;
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+}
+.shell main .chapter { padding-block: 4px var(--section-pad); }
+.shell main .chapter > div { min-width: 0; }
+.shell main .chapter h1 { overflow-wrap: anywhere; }
+.shell main .chapter .contours {
+  mask-image: linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent),
+              linear-gradient(transparent,#000 20%,#000 80%,transparent);
+  mask-composite: intersect;
+}
+.shell main .trail-summary { margin-block: 18px 26px; gap: 10px 16px; }
+.shell main .trail-summary button {
+  border-left: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+.shell main .trail-summary summary { padding: 8px 10px; }
+.shell main .trail-home {
+  gap: clamp(20px, 2.5vw, 40px);
+  grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr);
+}
+.shell main .trail-home > div { min-width: 0; }
+.shell main .trail-side { border: 0; padding: 0; }
+.shell main .trail-side > section,
+.shell main [data-view] > .panel {
+  padding: var(--section-pad);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+.shell main .trail-home .next-task {
+  padding: var(--section-pad);
+  border-radius: 14px;
+  box-shadow: var(--lift);
+}
+.shell main .trail-watch form { flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.shell main .trail-watch input { flex: 1 1 145px; }
+.shell main .trail-work { margin-block: 30px; }
+.shell main .trail-work > button { padding: 16px 10px; }
+.shell main .trail-work > button:hover { background: var(--soft); border-radius: 8px; }
+@media (min-width: 1051px) {
+  .shell.mobile main { --page-edge: 4%; }
+}
+@media (max-width: 1150px) {
+  .shell main { --page-edge: clamp(16px, 4%, 40px); }
+}
+@media (max-width: 900px) {
+  .shell main .trail-home { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .shell main .trail-summary { gap: 6px; margin-block: 12px 18px; }
+  .shell main .trail-summary button { padding: 4px; }
+  .shell main .trail-work > button { padding-inline: 2px; }
+  .shell main .trail-watch input { flex-basis: 120px; }
+}

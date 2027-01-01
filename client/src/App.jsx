@@ -52,10 +52,30 @@ import "./premium.css";
 import Orbit from "./Orbit";
 import "./motion.css";
 import "./interface.css";
+import "./sidebar.css";
 const fullRail = () => matchMedia("(min-width: 1051px)").matches;
 const singleColumn = () => !fullRail() || (innerWidth < 1290 && Boolean(document.querySelector(".shell.mobile")));
 import { Palette, Extra, Guide } from "./Extra";
 import { Scale, BriefcaseBusiness, Users, Award } from "lucide-react";
+function Ridge() {
+  return (
+    <div className="ridge" aria-hidden="true">
+      <svg viewBox="0 0 256 72" preserveAspectRatio="none">
+        <path d="M0 52L42 29 65 40 93 24 112 34 135 28 167 45 196 32 215 38 256 16V72H0" fill="#475149"/>
+        <path d="M0 27L18 35 50 18 74 33 92 25 124 44 142 39 169 52 201 41 231 27 256 34V72H0" fill="#2b3630"/>
+        <g fill="none" stroke="#a8b49b" strokeWidth=".65">
+          {Array.from({length:12},(_,i)=><path key={i} opacity={.62-i*.044}
+            transform={`translate(0 ${i*2.65})`}
+            d="M-3 26Q14 38 24 32L50 18 74 33 92 25Q119 45 124 44L142 39 169 52 201 41 231 27 259 35"/>)}
+        </g>
+        <path fill="#151b18" d="M0 40Q35 43 70 55T145 57Q193 55 223 44T256 42V72H0"/>
+        <path stroke="#f7e9cc" strokeWidth=".9" d="M50 18V4M105 11q4 0 6 3q2-4 6-4m4-4q3 0 4 2q2-3 4-3" fill="none"/>
+        <path fill="#ff794f" d="M50 4l13 3-13 4Z"/>
+      </svg>
+    </div>
+  );
+}
+
 const groups = [
   [
     "",
@@ -275,8 +295,21 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
     if (!mobile) return;
     const rail = document.querySelector(".shell aside");
     const trigger = document.activeElement;
-    if (!fullRail()) rail.querySelector("button.selected, button[aria-current]")?.focus({preventScroll:true});
+    const desktop = matchMedia("(min-width: 1051px)");
+    const arrange = () => {
+      const active = rail.querySelector("[aria-current]");
+      const currentGroup = active?.closest("details") || rail.querySelector("details");
+      rail.querySelectorAll(".rail-section").forEach(group => {
+        if (desktop.matches) group.removeAttribute("name");
+        else group.setAttribute("name", "site-sections");
+        group.open = desktop.matches || group === currentGroup;
+      });
+    };
+    arrange();
+    desktop.addEventListener("change", arrange);
+    if (!desktop.matches) rail.querySelector("[aria-current]")?.focus({preventScroll:true});
     return () => {
+      desktop.removeEventListener("change", arrange);
       if (rail.contains(document.activeElement) || document.activeElement === document.body)
         trigger?.focus({preventScroll:true});
     };
@@ -711,28 +744,32 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
         </button>
           <button className="rail-close" aria-label="Close navigation" onClick={() => menu(false)}><X /></button>
         </div>
+        <Ridge />
         <div className="rail-links">
         {groups.map(([heading, ...links]) => (
-          <div key={heading} className="navgroup">
-            {heading && <small>{heading}</small>}
-            {links.map(([title, Icon]) => (
-              <button
-                key={title}
-                aria-current={page === title ? "page" : undefined}
-                className={page === title ? "selected" : ""}
-                onClick={() => nav(title)}
-              >
-                <Icon />
-                {title}
-                {counts[title] > 0 && <em>{counts[title]}</em>}
-              </button>
-            ))}
-          </div>
+          <details key={heading} className="rail-section" open>
+            <summary>{heading || "Navigate"}<ChevronDown aria-hidden="true" /></summary>
+            <div className="navgroup">
+              {links.map(([title, Icon]) => (
+                <button
+                  key={title}
+                  aria-current={page === title ? "page" : undefined}
+                  className={page === title ? "selected" : ""}
+                  onClick={() => nav(title)}
+                >
+                  <Icon />
+                  <span>{title}</span>
+                  {counts[title] > 0 && <em>{counts[title]}</em>}
+                </button>
+              ))}
+            </div>
+          </details>
         ))}
         </div>
         <footer>
           <button
             onClick={() => nav("Settings")}
+            aria-current={page === "Settings" ? "page" : undefined}
             className={page === "Settings" ? "selected" : ""}
           >
             <Settings />
