@@ -1,0 +1,66 @@
+.shell dialog:has(.signin):not(:has(.form)) {
+  width:min(458px,94vw);
+  border-radius:22px;
+  border-color:var(--line);
+}
+.shell dialog:has(.signin):not(:has(.form)) .close {
+  color:#fffbea; background:#121b19bd; border:1px solid #fff3;
+  width:34px; height:34px; border-radius:50%;
+}
+.shell .signin { min-width:0; overflow-wrap:anywhere; }
+.signin-sky {
+  height:clamp(98px,19dvh,152px);
+  background:#172825 url("./crossing.svg") center center/cover no-repeat;
+}
+.shell .signin-copy { padding:clamp(20px,5vw,32px); text-align:center; }
+.shell .signin-copy h2 {
+  margin:0; font:500 clamp(26px,6.5vw,36px)/1.1 var(--serif);
+  letter-spacing:-.05em; color:var(--txt); text-wrap:balance;
+}
+.signin-copy h2 span { color:var(--hot); }
+.shell .signin-copy p { font-size:14px; color:var(--muted); line-height:1.55; margin:12px 0; text-wrap:pretty; }
+.shell .signin-copy .signin-host {
+  padding:9px 12px; background:var(--soft); font-size:13px; border-radius:8px;
+}
+.signin-copy ul {
+  display:grid; gap:12px; margin:20px 0; padding:17px 0;
+  border-block:1px solid var(--line); list-style:none; text-align:left;
+}
+.signin-copy li { display:flex; align-items:start; gap:11px; font-size:13px; line-height:1.45; }
+.signin-copy li svg { width:18px; height:18px; flex:none; color:var(--accent); stroke-width:1.7; }
+.shell .signin .signin-go {
+  width:100%; min-height:46px; justify-content:center; display:flex;
+  align-items:center; gap:10px; border-radius:10px; font-size:15px;
+}
+.signin-go svg { width:18px; height:18px; flex:none; }
+.shell .signin-copy .signin-note {font-size:12px; margin:14px 0 6px;}
+.signin-privacy { display:inline-flex; font-size:12px; text-decoration:underline; text-underline-offset:3px; color:var(--txt); }
+.shell main .preferences.account-settings > .panel { align-self:start; padding:clamp(18px,2vw,28px); border-radius:16px; }
+.shell .account-settings .connection-list .metric {
+  padding:11px 0; margin:0; border-bottom:1px solid var(--line); font-size:13px;
+}
+.shell .account-settings .connection-list b { font-weight:500; color:var(--txt); }
+.shell .account-settings .signin-sky { height:auto; aspect-ratio:3.1; margin-top:16px; border-radius:11px; }
+.shell .account-settings .signin-copy { padding:18px 0 0; text-align:left; }
+.shell .account-settings .signin-copy h2 { font-size:29px; }
+.shell .account-settings .signin-copy ul { border:0; padding:0; }
+.shell .form + .signin { border-top:1px solid var(--line); }
+.shell .form + .signin .signin-sky, .shell .form + .signin h2 {display:none;}
+.shell .form + .signin .signin-copy { padding:12px 28px 22px; }
+@media(min-width:961px) {
+  .shell .preferences.account-settings {
+    display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);
+    grid-template-rows:auto auto 1fr; gap:22px;
+  }
+  .shell .account-settings .panel:first-child {grid-row:1/4;}
+  .shell .account-settings .panel:last-child {grid-column:2;}
+}
+@media(max-height:710px) {
+  .shell dialog .signin-sky {height:90px;}
+  .shell dialog .signin-copy {padding-block:16px;}
+  .shell dialog .signin-copy ul {margin:12px 0; padding:12px 0; gap:8px;}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .shell dialog[open]:has(.signin):not(:has(.form)) {animation:signin-arrive .24s ease-out;}
+  @keyframes signin-arrive {from {opacity:0; transform:translateY(8px) scale(.988);}}
+}
