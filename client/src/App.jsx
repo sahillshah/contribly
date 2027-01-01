@@ -132,7 +132,14 @@ function matchesIssue(x, query) {
 }
 
 // Render only bundled public data until the account and storage key are known.
-function PublicPreview({ query, search, focused }) {
+function PublicPreview({ query, search, focused, failed, retry }) {
+  const [slow, markSlow] = useState(false);
+  useEffect(() => {
+    markSlow(false);
+    if (failed) return;
+    const timer = setTimeout(() => markSlow(true), 2500);
+    return () => clearTimeout(timer);
+  }, [failed]);
   const issues = snapshot.filter((issue) => matchesIssue(issue, query));
   return (
     <div className={"shell preview" + (stored("studio-dark", false) ? " dark" : "")}>
@@ -150,7 +157,13 @@ function PublicPreview({ query, search, focused }) {
         <section className="sky">
           <Orbit dark={stored("studio-dark", false)} />
           <h1>Discover <em>issues</em><span>.</span></h1>
-          <p role="status">Checking your session… Browse public issues while you wait.</p>
+          <p role="status" className="session-state">
+            {!failed && <span aria-hidden="true" />}
+            {failed ? "Couldn’t connect. You can still browse the snapshot." :
+              slow ? "Connecting to Contribly… This can take a minute. Browse the snapshot while you wait." :
+              "Checking your session…"}
+          </p>
+          {failed && <button className="btn" onClick={retry}>Retry connection</button>}
         </section>
         <div className="listhead">Snapshot · 21 Dec 2026</div>
         <div className="feed">
@@ -184,17 +197,18 @@ function Root() {
   const [auth, login] = useState(null),
     [cap, caps] = useState({}),
     [warning, set] = useState("");
+  const [attempt, request] = useState(0);
+  const [failed, fail] = useState(false);
   useEffect(() => {
-    api("auth/me")
-      .then(login)
-      .catch((e) => {
-        login({});
-        set(e.message);
-      });
-    api("studio/capabilities")
-      .then(caps)
-      .catch(() => set("Some server features are unavailable."));
-  }, []);
+    let active = true;
+    api("auth/me").then(data => {
+      if (active) login(data);
+    }).catch(() => { if (active) fail(true); });
+    api("studio/capabilities").then(data => {
+      if (active) caps(data);
+    }).catch(() => { if (active) set("Some server features are unavailable."); });
+    return () => { active = false; };
+  }, [attempt]);
   return auth ? (
     <App
       key={auth.user?.id || "guest"}
@@ -209,7 +223,8 @@ function Root() {
       warning={warning}
     />
   ) : (
-    <PublicPreview query={initialQuery} search={search} focused={focused} />
+    <PublicPreview query={initialQuery} search={search} focused={focused} failed={failed}
+      retry={() => {fail(false);set("");caps({});request(n=>n+1);}} />
   );
 }
 function App({ auth, cap, warning, initialQuery, focusSearch }) {
@@ -1121,7 +1136,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
           {modal === "command" ? (
             <Palette a={a} paths={paths} />
           ) : modal === "signin" ? (
-            <AccountLogin />
+            <AccountLogin auth={auth} />
           ) : modal === "guide" ? (
             <Guide a={a} />
           ) : modal === "detail" ? (
@@ -1159,7 +1174,7 @@ function App({ auth, cap, warning, initialQuery, focusSearch }) {
                 </button>
               )}
             </form>
-            {auth.enabled && !auth.user && !base && <AccountLogin />}
+            {auth.enabled && !auth.user && !base && <AccountLogin auth={auth} />}
             </>
           ) : (
             <IssueFilters initial={draft} defaults={clean} busy={busy} snapshot={source.startsWith("Snapshot")}

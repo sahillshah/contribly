@@ -1,6 +1,8 @@
 import { offline } from "./preview";
 import orgs from "./orgs.json";
-export const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+// The production Vercel project proxies /api. Keep other deployments configurable.
+export const proxySite = window.location.origin === "https://contribly-puce.vercel.app";
+export const base = proxySite ? "" : (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 const pauses = new Map();
 function rateError(until) {
   const label = new Date(until).toLocaleTimeString();

@@ -53,3 +53,12 @@
  .shell header .trail-account span {max-width:52px}
  .shell header .directory {width:26px}
 }
+
+.session-state > span {
+  display:inline-block;width:12px;height:12px;margin-right:9px;
+  border:2px solid var(--line);border-top-color:var(--hot);border-radius:50%;
+}
+@media(prefers-reduced-motion:no-preference){
+  .session-state > span {animation:session-spin .85s linear infinite}
+}
+@keyframes session-spin {to{transform:rotate(1turn)}}
