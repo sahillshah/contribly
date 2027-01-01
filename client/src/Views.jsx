@@ -6,7 +6,7 @@ const Orgs = React.lazy(() =>
 );
 import { Insights, Alerts } from "./Insights";
 import React, { useState, useEffect } from "react";
-import { api, base } from "./data";
+import { api, base, proxySite } from "./data";
 import { Row, External, Mark, Level, languages } from "./Core";
 import { personal } from "./ranking";
 import { stages } from "./Workspace";
@@ -566,7 +566,7 @@ function Settings({ a }) {
             </button>
           </>
         ) : a.auth.enabled && !base ? (
-          <AccountLogin />
+          <AccountLogin auth={a.auth} />
         ) : (
           <p>
             Sign-in requires a same-origin deployment with APP_ORIGIN,
@@ -949,13 +949,17 @@ export function Views({ a, page }) {
     </>
   );
 }
-export function AccountLogin() {
+export function AccountLogin({auth}) {
+  // Start OAuth on the same host that will receive the callback and state cookie.
+  const origin = auth?.loginOrigin || (proxySite ? "https://contribly-ag2s.onrender.com" : location.origin);
+  const separate = origin !== location.origin;
   return (
     <section className="account-login">
       <strong>Sync your Contribly workspace</strong>
+      {separate && <p>Sign-in opens your workspace on {new URL(origin).hostname}. Guest tasks saved here stay on this site.</p>}
       <p>Contribly is independent of GitHub. Sign in on github.com using OAuth to share your username and account ID. We never receive your password. Email access is optional.</p>
       <div className="actions wrap">
-        <a className="primary" href="/api/auth/login"><Github /> Sign in with GitHub</a>
+        <a className="primary" href={origin + "/api/auth/login"}><Github /> Sign in with GitHub</a>
         <a href="/privacy">Privacy policy</a>
       </div>
     </section>

@@ -29,7 +29,7 @@ router.use((req, res, next) => {
 });
 router.get("/me", (req, res) => {
   const user = sessions.get("s:" + get(req, "cbSession"));
-  res.json({ success: true, data: { enabled, user: user || null } });
+  res.json({ success: true, data: { enabled, user: user || null, loginOrigin: enabled ? origin : null } });
 });
 function authError(res, status) {
   return res.status(status).sendFile(
