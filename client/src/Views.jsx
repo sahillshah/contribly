@@ -1,4 +1,5 @@
 import "./workspace-polish.css";
+import "./signin.css";
 import { decide, notice } from "./Feedback";
 import { Milestones, Monitor } from "./Extra";
 const Orgs = React.lazy(() =>
@@ -21,6 +22,7 @@ import {
   ArrowUpRight,
   RefreshCw,
   Github,
+  Fingerprint, LockKeyhole, Mail, Moon, Sun,
   Download,
   Plus,
   X,
@@ -541,10 +543,10 @@ function Settings({ a }) {
     }
   }
   return (
-    <div className="preferences">
+    <div className="preferences account-settings">
       <div className="panel">
-        <h3>Account & connections</h3>
-        <a href="/privacy">Privacy and data controls</a>
+        <h3>Account</h3>
+        {(a.auth.user || !a.auth.enabled || base) && <a href="/privacy">Privacy and data controls</a>}
         {a.auth.user ? (
           <>
             <p>
@@ -574,24 +576,6 @@ function Settings({ a }) {
             Public searches work without login.
           </p>
         )}
-        <div className="metric">
-          GitHub API
-          <b>{a.cap.token ? "Server token configured" : "Public requests"}</b>
-        </div>
-        <div className="metric">
-          MongoDB<b>{a.cap.db ? "Connected" : "Offline"}</b>
-        </div>
-        <div className="metric">
-          AI assistant
-          <b>{a.cap.provider ? a.cap.provider + " configured" : "Disabled"}</b>
-        </div>
-        <p>
-          {a.cap.provider === "Groq"
-            ? a.auth.user
-              ? "Open a public issue and select Assistant. Questions, drafts and code reviews use Groq."
-              : "Sign in with GitHub to use Groq."
-            : "Set GROQ_API_KEY on the server for cloud AI or OLLAMA_MODEL for a local model. Restart the server."}
-        </p>
       </div>
       <div className="panel">
         <h3>Workspace data</h3>
@@ -679,9 +663,32 @@ function Settings({ a }) {
         {msg && <p role="status">{msg}</p>}
       </div>
       <div className="panel">
+        <h3>Connections</h3>
+        <div className="connection-list">
+        <div className="metric">
+          GitHub API
+          <b>{a.cap.token ? "Server token configured" : "Public requests"}</b>
+        </div>
+        <div className="metric">
+          MongoDB<b>{a.cap.db ? "Connected" : "Offline"}</b>
+        </div>
+        <div className="metric">
+          AI assistant
+          <b>{a.cap.provider ? a.cap.provider + " configured" : "Disabled"}</b>
+        </div>
+        </div>
+        <p>
+          {a.cap.provider === "Groq"
+            ? a.auth.user
+              ? "Open a public issue and select Assistant. Questions, drafts and code reviews use Groq."
+              : "Sign in with GitHub to use Groq."
+            : "Set GROQ_API_KEY on the server for cloud AI or OLLAMA_MODEL for a local model. Restart the server."}
+        </p>
+      </div>
+      <div className="panel">
         <h3>Appearance</h3>
         <button className="btn" onClick={() => a.theme(!a.dark)}>
-          Switch to {a.dark ? "light" : "dark"} theme
+          {a.dark ? <Sun /> : <Moon />} Switch to {a.dark ? "light" : "dark"} theme
         </button>
       </div>
     </div>
@@ -954,13 +961,20 @@ export function AccountLogin({auth}) {
   const origin = auth?.loginOrigin || (proxySite ? "https://contribly-ag2s.onrender.com" : location.origin);
   const separate = origin !== location.origin;
   return (
-    <section className="account-login">
-      <strong>Sync your Contribly workspace</strong>
-      {separate && <p>Sign-in opens your workspace on {new URL(origin).hostname}. Guest tasks saved here stay on this site.</p>}
-      <p>Contribly is independent of GitHub. Sign in on github.com using OAuth to share your username and account ID. We never receive your password. Email access is optional.</p>
-      <div className="actions wrap">
-        <a className="primary" href={origin + "/api/auth/login"}><Github /> Sign in with GitHub</a>
-        <a href="/privacy">Privacy policy</a>
+    <section className="signin">
+      <div className="signin-sky" aria-hidden="true" />
+      <div className="signin-copy">
+        <h2>Sync your <em>workspace</em><span>.</span></h2>
+        <p>Sign in to sync saved issues, notes and progress across devices. Your guest workspace stays separate.</p>
+        {separate && <p className="signin-host">Your workspace opens on <b>{new URL(origin).hostname}</b>. Guest tasks stay on this site.</p>}
+        <ul>
+          <li><Fingerprint />GitHub shares your username and account ID.</li>
+          <li><LockKeyhole />Your password stays with GitHub.</li>
+          <li><Mail />Sharing your email is optional.</li>
+        </ul>
+        <a className="primary signin-go" href={origin + "/api/auth/login"}><Github /> Sign in with GitHub <ArrowUpRight /></a>
+        <p className="signin-note">You’ll authorize Contribly on github.com via OAuth. Contribly is independent of GitHub.</p>
+        <a className="signin-privacy" href="/privacy">Privacy policy</a>
       </div>
     </section>
   );
