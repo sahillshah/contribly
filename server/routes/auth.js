@@ -189,13 +189,30 @@ router.get("/workspace", authenticated, async (req, res) => {
   const row = await library.findById(req.account).lean();
   res.json({ success: true, data: row || { version: 0 } });
 });
+function validWorkspace(payload) {
+  try {
+    const value = JSON.parse(payload, (key, item) => {
+      if (["__proto__", "prototype", "constructor"].includes(key)) throw Error();
+      return item;
+    });
+    const record = item => !!item && typeof item === "object" && !Array.isArray(item);
+    if (!record(value)) return false;
+    for (const key of ["board", "saved", "done", "history"])
+      if (Object.hasOwn(value, key) && !record(value[key])) return false;
+    for (const key of ["watches", "seen", "stars", "alerts"])
+      if (Object.hasOwn(value, key) && !Array.isArray(value[key])) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 router.post("/workspace", authenticated, async (req, res) => {
-  const { version, payload } = req.body;
+  const { version, payload } = req.body || {};
   if (
     !Number.isSafeInteger(version) ||
     version < 0 ||
     typeof payload !== "string" ||
-    Buffer.byteLength(payload) > 750000
+    Buffer.byteLength(payload) > 750000 || !validWorkspace(payload)
   )
     return res.status(400).json({
       success: false,
@@ -218,6 +235,8 @@ router.post("/workspace", authenticated, async (req, res) => {
   });
 });
 router.delete("/workspace", authenticated, async (req, res) => {
+  if (req.query.account !== req.account)
+    return res.status(400).json({ success: false, message: "Refresh and confirm your account." });
   await require("./team").clear(req.account);
   await jobs.prefs.deleteOne({ _id: req.account });
   await library.deleteOne({ _id: req.account });
@@ -249,6 +268,10 @@ router.get("/alerts", authenticated, async (req, res) => {
   });
 });
 router.post("/alerts", authenticated, async (req, res) => {
+  if (typeof req.body?.enabled !== "boolean" ||
+      ["email", "weekly", "discord"].some(key =>
+        Object.hasOwn(req.body, key) && typeof req.body[key] !== "boolean"))
+    return res.status(400).json({ success: false, message: "Invalid alert preferences." });
   const filter = { _id: req.account };
   if (req.body.enabled === true) {
     if (req.body.email && !(await jobs.prefs.exists({ ...filter, email: { $gt: "" } })))

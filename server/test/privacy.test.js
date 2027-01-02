@@ -20,8 +20,8 @@ async function start(t) {
   const server = app.listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
   t.after(() => server.close());
-  return (path, cookie = "", body) => fetch("http://127.0.0.1:" + server.address().port + path, {
-    redirect: "manual", method: body ? "POST" : "GET",
+  return (path, cookie = "", body, method = body ? "POST" : "GET") => fetch("http://127.0.0.1:" + server.address().port + path, {
+    redirect: "manual", method,
     headers: { origin, cookie, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -111,4 +111,82 @@ test("local and cloud assistants stop sensitive input before lookup or inference
   assert.ok(!JSON.stringify(res.data).includes(body.context));
   assert.equal(prepare.mock.callCount(), 0);
   assert.equal(post.mock.callCount(), 0);
+});
+
+async function signedIn(t, id) {
+  const call = await start(t);
+  t.mock.method(axios, "post", async () => ({ data: { access_token: "fixture" } }));
+  t.mock.method(axios, "get", async () => ({ data: { id, login: "user" + id } }));
+  const { flow, path } = await begin(call);
+  const response = await call(path, flow);
+  const cookie = response.headers.getSetCookie().find(c => c.startsWith("cbSession=")).split(";")[0];
+  mongoose.connection.readyState = 1;
+  t.after(() => { mongoose.connection.readyState = 0; });
+  return (path, body, method) => call("/auth/" + path, cookie, body, method);
+}
+
+test("only the board owner can revoke another member by GitHub ID", async t => {
+  const send = await signedIn(t, 72);
+  const team = mongoose.model("Team");
+  const id = "a".repeat(24);
+  const update = t.mock.method(team, "updateOne", async (filter, change) => {
+    assert.deepEqual(filter, { _id: id, owner: "72", "members.id": "73" });
+    assert.deepEqual(change, { $pull: { members: { id: "73" } } });
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(team, "find", filter => {
+    assert.deepEqual(filter, { "members.id": "72" });
+    return { limit: () => ({ lean: async () => [] }) };
+  });
+  for (const memberId of ["72", null, 73, "guest"])
+    assert.equal((await send("team", { action: "revoke", id, memberId })).status, 400);
+  assert.equal((await send("team", { action: "revoke", id, memberId: "73" })).status, 200);
+  assert.equal(update.mock.callCount(), 1);
+});
+
+test("non-owner cannot revoke membership and stale account requests stop before writes", async t => {
+  const send = await signedIn(t, 74);
+  const update = t.mock.method(mongoose.model("Team"), "updateOne", async filter => {
+    assert.equal(filter.owner, "74");
+    return { modifiedCount: 0 };
+  });
+  const body = { action: "revoke", id: "a".repeat(24), memberId: "73" };
+  assert.equal((await send("team?account=72", body)).status, 401);
+  assert.equal((await send("team", body)).status, 400);
+  assert.equal(update.mock.callCount(), 1);
+});
+
+test("invalid workspace and alert formats are rejected before database writes", async t => {
+  const send = await signedIn(t, 75);
+  const save = t.mock.method(mongoose.model("Workspace"), "findOneAndUpdate", async () => ({ version: 1 }));
+  const del = t.mock.method(require("../services/automation").prefs, "deleteOne", async () => {});
+  for (const payload of ["null", "[]", "{", '{"board":[]}', '{"watches":{}}', '{"saved":{"__proto__":{}}}'])
+    assert.equal((await send("workspace", { version: 0, payload })).status, 400);
+  for (const body of [{}, { enabled: "false" }, { enabled: false, email: 1 }])
+    assert.equal((await send("alerts", body)).status, 400);
+  assert.equal(del.mock.callCount(), 0);
+  assert.equal(save.mock.callCount(), 0);
+  assert.equal((await send("workspace", { version: 0, payload: '{"board":{},"watches":[]}' })).status, 200);
+});
+
+test("team changes have a per-account budget and a retry time", async t => {
+  const send = await signedIn(t, 76);
+  for (let i = 0; i < 30; i++) assert.equal((await send("team", {})).status, 400);
+  const result = await send("team", {});
+  assert.equal(result.status, 429);
+  assert.ok(Number(result.headers.get("retry-after")) > 0);
+});
+
+test("cloud deletion requires the displayed account to match the session", async t => {
+  const send = await signedIn(t, 77);
+  const clear = t.mock.method(require("../routes/team"), "clear", async () => {});
+  const prefs = t.mock.method(require("../services/automation").prefs, "deleteOne", async () => {});
+  const erase = t.mock.method(mongoose.model("Workspace"), "deleteOne", async () => {});
+  assert.equal((await send("workspace", undefined, "DELETE")).status, 400);
+  assert.equal((await send("workspace?account=76", undefined, "DELETE")).status, 401);
+  assert.equal((await send("workspace?account=77", undefined, "DELETE")).status, 200);
+  assert.deepEqual(clear.mock.calls.map(c => c.arguments), [["77"]]);
+  for (const op of [prefs, erase])
+    assert.deepEqual(op.mock.calls.map(c => c.arguments), [[{ _id: "77" }]]);
+  assert.equal((await send("workspace")).status, 401);
 });

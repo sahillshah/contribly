@@ -19,6 +19,7 @@ def exercise(browser, root, width):
 
     signed = False
     deleted = []
+    revoked = []
 
     def respond(route):
         url = route.request.url
@@ -29,8 +30,11 @@ def exercise(browser, root, width):
             return route.fulfill(status=429, headers={"Retry-After": "120"}, json={"success": False})
         if signed and "/api/auth/team" in url:
             if route.request.post_data:
-                deleted.append(route.request.post_data_json)
-            board = dict(name="Trail", _id="test", owner="72", members=[dict(login="fixture")], cards=[])
+                entry = route.request.post_data_json
+                (revoked if entry["action"] == "revoke" else deleted).append(entry)
+            board = dict(name="Trail", _id="test", owner="72", members=[dict(id="72", login="fixture")], cards=[])
+            if not revoked:
+                board["members"].append(dict(id="73", login="guest"))
             return route.fulfill(json={"success": True, "data": [] if deleted else [board]})
         if signed and "/api/auth/me" in url:
             return route.fulfill(json={"success": True, "data": {"enabled": True, "user": {"login": "fixture", "id": 72}}})
@@ -93,6 +97,12 @@ def exercise(browser, root, width):
     page.locator("dialog .quick input").wait_for()
     page.keyboard.type("Team")
     page.keyboard.press("Enter")
+    revoke = page.get_by_role("button", name="Revoke access for @guest")
+    revoke.click()
+    page.locator(".decision .danger-action").click()
+    page.get_by_text("Access revoked.", exact=True).wait_for()
+    assert revoked == [{"action":"revoke","id":"test","memberId":"73"}]
+    assert page.locator(".revoke-member").count() == 0
     page.get_by_role("button", name="Delete board", exact=True).click()
     page.locator(".decision").wait_for()
     assert page.evaluate("document.activeElement.innerText") == "Cancel"
