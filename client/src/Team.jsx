@@ -13,9 +13,9 @@ export function Team({ a }) {
     lock(true);
     say("");
     try {
-      set(await api("auth/team", body));
+      set(await api("auth/team?account=" + a.auth.user.id, body));
       markLoaded(true);
-      if (body) notice(({create:"Board created.", invite:"Access granted.", add:"Issue added.",
+      if (body) notice(({create:"Board created.", invite:"Access granted.", revoke:"Access revoked.", add:"Issue added.",
         stage:"Stage updated.", remove:"Issue removed.", delete:"Board deleted.", leave:"You left the team."})[body.action]);
       return true;
     } catch (e) {
@@ -75,7 +75,19 @@ export function Team({ a }) {
             <div className="board-label">{owner ? "Owner" : "Member"} · {t.cards.length} {t.cards.length === 1 ? "issue" : "issues"}</div>
             <h3>{t.name}</h3>
             <ul className="crew" aria-label="Board members">
-              {t.members.map(m => <li key={m.login}>@{m.login}</li>)}
+              {t.members.map(m => <li key={m.id}>
+                @{m.login}
+                {owner && m.id !== t.owner && (
+                  <button type="button" className="revoke-member" disabled={pending}
+                    aria-label={"Revoke access for @" + m.login}
+                    onClick={async () => {
+                      if (await decide("Revoke access for @" + m.login + "?",
+                        "They will lose access to “" + t.name + "”. Their existing cards will stay on the board.",
+                        "Revoke access"))
+                        act("revoke", { memberId: m.id });
+                    }}>Revoke</button>
+                )}
+              </li>)}
             </ul>
             <div className="team-forms">
             {owner && (

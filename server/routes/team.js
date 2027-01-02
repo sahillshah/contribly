@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 const { githubApi } = require("../services/githubClient");
+const { rateLimit } = require("express-rate-limit");
+const writeLimit = rateLimit({
+  windowMs: 60000,
+  limit: 30,
+  keyGenerator: req => req.account,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { success: false, message: "Too many board changes. Try again in a minute." },
+});
 const Team = mongoose.model(
   "Team",
   new mongoose.Schema({
@@ -15,8 +24,8 @@ async function list(req, res) {
 }
 function install(router, auth) {
   router.get("/team", auth, list);
-  router.post("/team", auth, async (req, res) => {
-    const { action, id, login, url, name, card, stage } = req.body;
+  router.post("/team", auth, writeLimit, async (req, res) => {
+    const { action, id, login, url, name, card, stage, memberId } = req.body || {};
     const user = req.account;
     const fail = () =>
       res
@@ -30,7 +39,7 @@ function install(router, auth) {
       action === "create" &&
       typeof name === "string" &&
       name.trim() &&
-      name.length <= 50 &&
+      name.length <= 50 && !/[\x00-\x1f\x7f]/.test(name) &&
       (await Team.countDocuments({ owner: user })) < 10
     ) {
       await Team.create({
@@ -48,6 +57,9 @@ function install(router, auth) {
         (await Team.exists({ _id: id, owner: user }))
       ) {
         const { data } = await githubApi.get("/users/" + login);
+        if (!Number.isSafeInteger(data?.id) || data.id <= 0 ||
+            typeof data.login !== "string" || data.login.toLowerCase() !== login.toLowerCase())
+          return fail();
         result = await Team.updateOne(
           {
             _id: id,
@@ -59,7 +71,8 @@ function install(router, auth) {
         );
       } else if (
         action === "add" &&
-        typeof url === "string" &&
+        typeof url === "string" && url.length <= 256 &&
+        !url.includes("/../") && !url.includes("/./") &&
         /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/issues\/\d+$/.test(url)
       ) {
         result = await Team.updateOne(
@@ -83,6 +96,12 @@ function install(router, auth) {
         result = await Team.updateOne(member, {
           $pull: { cards: { _id: card } },
         });
+      else if (action === "revoke" && typeof memberId === "string" &&
+               /^[1-9][0-9]{0,15}$/.test(memberId) && memberId !== user)
+        result = await Team.updateOne(
+          { _id: id, owner: user, "members.id": memberId },
+          { $pull: { members: { id: memberId } } },
+        );
       else if (action === "leave")
         result = await Team.updateOne(
           { ...member, owner: { $ne: user } },

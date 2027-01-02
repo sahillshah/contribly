@@ -47,3 +47,11 @@
   .shell .trail-summary details {grid-column:1/-1}
   .shell .trail-summary button {font-size:12px;padding:4px 6px;gap:6px}
 }
+
+.shell .crew .revoke-member {
+  margin-inline-start: 8px;
+  color: inherit;
+  padding: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -523,7 +523,7 @@ function Settings({ a }) {
   async function sync(download) {
     try {
       const remote = await api(
-        "auth/workspace",
+        "auth/workspace?account=" + a.auth.user.id,
         download ? undefined : { version, payload },
       );
       if (download) {
@@ -626,7 +626,7 @@ function Settings({ a }) {
                     await decide("Delete cloud data?",
                       "This permanently deletes your cloud workspace, boards you own and subscriptions. You’ll leave shared teams and sign out.", "Delete cloud data")
                   ) {
-                    const r = await fetch("/api/auth/workspace", {
+                    const r = await fetch("/api/auth/workspace?account=" + a.auth.user.id, {
                       method: "DELETE",
                     }).catch(() => null);
                     if (r?.ok) {

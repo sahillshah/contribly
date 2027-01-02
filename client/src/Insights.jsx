@@ -146,13 +146,13 @@ export function Alerts({ a }) {
     [msg, say] = useState("");
   useEffect(() => {
     if (ready)
-      api("auth/alerts")
+      api("auth/alerts?account=" + a.auth.user.id)
         .then(set)
         .catch((e) => say(e.message));
   }, [ready]);
   async function enableEmail() {
     try {
-      const { destination } = await api("auth/email", { consent: "email" });
+      const { destination } = await api("auth/email?account=" + a.auth.user.id, { consent: "email" });
       const url = new URL(destination);
       if (url.origin !== "https://github.com" || url.pathname !== "/login/oauth/authorize" ||
           url.username || url.password) throw Error();
@@ -168,8 +168,8 @@ export function Alerts({ a }) {
     discord = sub.discord,
   ) {
     try {
-      await api("auth/alerts", { enabled, email, weekly, discord });
-      set(await api("auth/alerts"));
+      await api("auth/alerts?account=" + a.auth.user.id, { enabled, email, weekly, discord });
+      set(await api("auth/alerts?account=" + a.auth.user.id));
       say("Preferences saved.");
     } catch (e) {
       say(e.message);
