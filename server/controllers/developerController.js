@@ -39,11 +39,11 @@ const createProfile = async (req, res) => {
       data: profile,
     });
   } catch (error) {
-    console.error("Developer Profile Error:", error.message);
+    console.error("Developer profile creation failed");
 
     res.status(500).json({
       success: false,
-      message: error.message || "Failed to create developer profile",
+      message: "Failed to create developer profile",
     });
   }
 };
@@ -65,7 +65,6 @@ const analyzeGitHubDeveloper = async (req, res) => {
     }
 
     const cleanUsername = rawUsername.trim();
-    console.log(`🔍 Analyzing GitHub profile: ${cleanUsername}`);
 
     const analysis = await analyzeGitHubProfile(cleanUsername, {
       forceRefresh,
@@ -111,7 +110,7 @@ const analyzeGitHubDeveloper = async (req, res) => {
         }
       );
     } catch (dbError) {
-      console.error("⚠️ MongoDB Developer Save Warning:", dbError.message);
+      console.warn("Developer cache write failed");
     }
 
     res.status(200).json({

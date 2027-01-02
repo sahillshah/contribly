@@ -90,10 +90,7 @@ const getRepositoryHealth = async (repositoryUrl) => {
       };
     });
   } catch (error) {
-    console.error(
-      `Repository Health Error (${repoPath}):`,
-      error.response?.data?.message || error.message
-    );
+    console.warn("Repository health unavailable");
     return { score: 0, tier: "low", repository: null };
   }
 };

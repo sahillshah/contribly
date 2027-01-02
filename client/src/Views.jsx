@@ -566,6 +566,15 @@ function Settings({ a }) {
             >
               Sign out
             </button>
+            <button className="btn" onClick={async () => {
+              if (!await decide("Sign out other sessions?",
+                "Ends other sessions for this account on this server. Browser copies stay on those devices.",
+                "Sign out others")) return;
+              try {
+                await api("auth/logout-others?account=" + a.auth.user.id, {});
+                notice("Other sessions on this server ended. You’re still signed in here.");
+              } catch (e) { a.err(e.message); }
+            }}>Sign out other sessions</button>
           </>
         ) : a.auth.enabled && !base ? (
           <AccountLogin auth={a.auth} />
@@ -624,7 +633,7 @@ function Settings({ a }) {
                 onClick={async () => {
                   if (
                     await decide("Delete cloud data?",
-                      "This permanently deletes your cloud workspace, boards you own and subscriptions. You’ll leave shared teams and sign out.", "Delete cloud data")
+                      "This permanently deletes your cloud workspace, boards you own and subscriptions. You’ll leave shared teams and all your sessions on this server will end.", "Delete cloud data")
                   ) {
                     const r = await fetch("/api/auth/workspace?account=" + a.auth.user.id, {
                       method: "DELETE",

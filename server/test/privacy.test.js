@@ -190,3 +190,34 @@ test("cloud deletion requires the displayed account to match the session", async
     assert.deepEqual(op.mock.calls.map(c => c.arguments), [[{ _id: "77" }]]);
   assert.equal((await send("workspace")).status, 401);
 });
+
+test("other-session sign-out preserves this device and unrelated accounts", async t => {
+  const first = await signedIn(t, 91);
+  const current = await signedIn(t, 91);
+  const unrelated = await signedIn(t, 92);
+  assert.equal((await current("logout-others?account=92", {})).status, 401);
+  assert.equal((await current("logout-others?account=91", {})).status, 200);
+  for (const [send, expected] of [[first, null], [current, 91], [unrelated, 92]]) {
+    const result = await (await send("me")).json();
+    assert.equal(result.data.user?.id ?? null, expected);
+  }
+});
+
+test("session expiry is absolute even after a recent read", async t => {
+  const now = Date.now();
+  let clock = now;
+  t.mock.method(Date, "now", () => clock);
+  const send = await signedIn(t, 93);
+  clock += Number(process.env.SESSION_HOURS || 8) * 3600000 - 1000;
+  assert.equal((await (await send("me")).json()).data.user.id, 93);
+  clock += 2000;
+  assert.equal((await (await send("me")).json()).data.user, null);
+});
+
+test("database connection diagnostics omit connection details", async t => {
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
+  t.mock.method(mongoose, "connect", async () => { throw Error("private-fixture"); });
+  assert.equal(await require("../config/db")(), false);
+  assert.deepEqual(logs, ["MongoDB connection failed"]);
+});

@@ -81,10 +81,7 @@ const getCommitDetails = async (username, repository, sha) => {
     );
     return response.data;
   } catch (error) {
-    console.error(
-      `Commit detail error (${repository.full_name}/${sha}):`,
-      error.response?.data?.message || error.message
-    );
+    console.warn("Commit details unavailable");
     return null;
   }
 };
@@ -107,10 +104,7 @@ const getRecentCommits = async (username, repository) => {
     if (error.response?.status === 409) {
       return []; // Empty repository
     }
-    console.error(
-      `Commit analysis error (${repository.full_name}):`,
-      error.response?.data?.message || error.message
-    );
+    console.warn("Commit analysis failed");
     return [];
   }
 };
@@ -127,10 +121,7 @@ const getPullRequests = async (username) => {
     });
     return response.data.items || [];
   } catch (error) {
-    console.error(
-      "Pull request analysis error:",
-      error.response?.data?.message || error.message
-    );
+    console.warn("Pull request analysis failed");
     return [];
   }
 };
@@ -147,10 +138,7 @@ const getAuthoredIssues = async (username) => {
     });
     return response.data.items || [];
   } catch (error) {
-    console.error(
-      "Issue analysis error:",
-      error.response?.data?.message || error.message
-    );
+    console.warn("Issue analysis failed");
     return [];
   }
 };

@@ -84,7 +84,6 @@ const understandIssue = async (req, res) => {
       });
     }
 
-    console.log(`🧠 Understanding GitHub issue: ${title}`);
 
     const understanding = await generateIssueUnderstanding({
       title: String(title).trim(),

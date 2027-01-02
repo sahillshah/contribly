@@ -129,10 +129,7 @@ const getRepositoryFile = async (owner, repo, filePath, revision, refresh) => {
       absent.set(key, true);
     }
     if (error.response?.status !== 404) {
-      console.error(
-        `Repository file error (${owner}/${repo}/${filePath}):`,
-        error.response?.data?.message || error.message
-      );
+      console.warn("Repository file unavailable");
     }
     return null;
   }
@@ -152,10 +149,7 @@ const getRepositoryPackageJsons = async (owner, repo, revision, refresh) => {
         data: JSON.parse(file.content),
       });
     } catch (error) {
-      console.error(
-        `Invalid package.json (${owner}/${repo}/${file.path}):`,
-        error.message
-      );
+      console.warn("Invalid package manifest");
     }
   }
 

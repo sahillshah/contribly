@@ -921,11 +921,7 @@ const generateIssueUnderstanding = async ({
       }
 
     } catch (error) {
-      console.error(
-        "Repository context error:",
-        error.response?.data ||
-          error.message
-      );
+      console.warn("Repository context unavailable");
     }
   }
 
