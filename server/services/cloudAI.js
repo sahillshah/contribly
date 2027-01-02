@@ -1,3 +1,4 @@
+const { privateInput } = require("./assistantPrivacy");
 const axios = require("axios");
 const Cache = require("node-cache");
 const usage = new Cache({ checkperiod: 60, stdTTL: 60 });
@@ -38,11 +39,7 @@ async function ask(req, res, id) {
       400,
       "Provide a question up to 800 characters and public context up to 6,500 characters.",
     );
-  if (
-    /(?:gsk_|gh[pousr]_|github_pat_)[\w-]{18,}|-----BEGIN [\w ]*PRIVATE KEY-----|mongodb(?:\+srv)?:\/\/[^\s]+@/i.test(
-      question + "\n" + context,
-    )
-  )
+  if (privateInput(req.body))
     return fail(400, "Remove credentials before sharing code.");
   const { groq } = require("./reliability");
   if (groq.wait()) {
