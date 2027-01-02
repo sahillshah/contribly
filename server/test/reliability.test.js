@@ -100,3 +100,25 @@ test("release check requires matching code, connected database, sign-in, JS and 
   await assert.rejects(check(root,"bbbbeeee",mock),/commit/);
   await assert.rejects(check(root,"1234abcd",async()=>new Response("",{status:502})),/502/);
 });
+
+test("backup verification detects a changed archive or missing checksum", t => {
+  const backup = require("../../scripts/backup.cjs");
+  const { verify } = require("../../scripts/verify-backup.cjs");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "verify-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const config = path.join(dir, "test.yml");
+  fs.writeFileSync(config, "fixture");
+  const file = backup({
+    CONTRIBLY_BACKUP_DIR: dir, CONTRIBLY_DUMP_CONFIG: config, CONTRIBLY_BACKUP_DB: "sample",
+  }, (_, args, {stdio}) => {
+    fs.writeSync(stdio[1], Buffer.alloc(150000, 1));
+    return { status: 0 };
+  });
+  verify(file);
+  fs.appendFileSync(file, "changed");
+  assert.throws(() => verify(file), /integrity/);
+  fs.unlinkSync(file + ".sha256");
+  assert.throws(() => verify(file));
+});

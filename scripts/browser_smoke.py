@@ -20,6 +20,7 @@ def exercise(browser, root, width):
     signed = False
     deleted = []
     revoked = []
+    sessions = []
 
     def respond(route):
         url = route.request.url
@@ -28,6 +29,9 @@ def exercise(browser, root, width):
         if "/api/github/issues?" in url:
             fetches.append(url)
             return route.fulfill(status=429, headers={"Retry-After": "120"}, json={"success": False})
+        if signed and "/api/auth/logout-others" in url:
+            sessions.append((route.request.method, url))
+            return route.fulfill(json={"success": True, "data": {}})
         if signed and "/api/auth/team" in url:
             if route.request.post_data:
                 entry = route.request.post_data_json
@@ -135,6 +139,10 @@ def exercise(browser, root, width):
         page.locator(f'article[data-view="{name}"]').wait_for()
         page.evaluate("() => document.fonts.ready")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name, width)
+    page.get_by_role("button", name="Sign out other sessions", exact=True).click()
+    page.locator(".decision .danger-action").click()
+    page.get_by_text("Other sessions on this server ended.", exact=False).wait_for()
+    assert sessions == [("POST", root + "/api/auth/logout-others?account=72")]
     assert not errors, errors
     page.close()
     print("Browser checks passed at", width)

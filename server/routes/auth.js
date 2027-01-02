@@ -2,7 +2,10 @@ const router = require("express").Router();
 const { randomBytes, createHash } = require("node:crypto");
 const Cache = require("node-cache");
 const axios = require("axios");
-const sessions = new Cache({ stdTTL: 28800, checkperiod: 120, maxKeys: 10000 });
+const hours = process.env.SESSION_HOURS ?? "8";
+if (!/^[1-8]$/.test(hours)) throw Error("SESSION_HOURS must be an integer from 1 to 8");
+const lifetime = Number(hours) * 3600;
+const sessions = new Cache({ stdTTL: lifetime, checkperiod: 120, maxKeys: 10000 });
 const uid = () => randomBytes(32).toString("base64url");
 const {
   GITHUB_CLIENT_ID: id,
@@ -136,12 +139,32 @@ router.get("/callback", async (req, res) => {
     sessions.del("s:" + get(req, "cbSession"));
     sessions.set("s:" + sid, { login: user.login, id: user.id });
     res
-      .cookie("cbSession", sid, { ...cookie, maxAge: 28800000 })
+      .cookie("cbSession", sid, { ...cookie, maxAge: lifetime * 1000 })
       .redirect(origin + "/");
   } catch {
     return authError(res, 502);
   }
 });
+// Sessions and pending email consents are scoped to this server process.
+function revokeSessions(account, keep = "") {
+  for (const key of sessions.keys()) {
+    const entry = sessions.get(key);
+    if (key.startsWith("s:") && key !== "s:" + keep && String(entry?.id) === account)
+      sessions.del(key);
+    if (entry?.email?.account === account && entry.email.sid !== keep)
+      sessions.del(key);
+  }
+}
+
+router.post("/logout-others", (req, res) => {
+  const sid = get(req, "cbSession");
+  const user = sessions.get("s:" + sid);
+  if (!enabled || !user || req.headers.origin !== origin || req.query.account !== String(user.id))
+    return res.status(401).json({ success: false, message: "Refresh and sign in again." });
+  revokeSessions(String(user.id), sid);
+  res.json({ success: true, data: {} });
+});
+
 router.post("/logout", (req, res) => {
   if (!enabled || req.headers.origin !== origin) return res.sendStatus(403);
   sessions.del("s:" + get(req, "cbSession"));
@@ -240,7 +263,7 @@ router.delete("/workspace", authenticated, async (req, res) => {
   await require("./team").clear(req.account);
   await jobs.prefs.deleteOne({ _id: req.account });
   await library.deleteOne({ _id: req.account });
-  sessions.del("s:" + get(req, "cbSession"));
+  revokeSessions(req.account);
   sessions.del("o:" + get(req, "cbState"));
   res.clearCookie("cbState", cookie);
   res.clearCookie("cbSession", cookie);

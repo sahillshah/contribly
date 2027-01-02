@@ -7,15 +7,9 @@ const connectDB = async () => {
       serverSelectionTimeoutMS: 10000,
     });
 
-    console.log(
-      `🍃 MongoDB connected: ${mongoose.connection.host}`
-    );
-  } catch (error) {
-    console.error(
-      "❌ MongoDB connection failed:",
-      error.message
-    );
-
+    console.log("MongoDB connected");
+  } catch {
+    console.error("MongoDB connection failed");
     return false;
   }
 };

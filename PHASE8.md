@@ -34,3 +34,18 @@ Check that the first dump succeeds and contains the required collections. Schedu
 For a restore drill use an isolated disposable MongoDB instance with no production connectivity. Run mongorestore with --gzip and --archive pointing to the backup and the isolated destination URI. Verify collection counts, indexes and sample workspace versions against the expected dataset. Do not restore over production. Record the restore date and duration. A successful dump by itself does not prove recoverability.
 
 [MongoDB dump reference](https://www.mongodb.com/docs/database-tools/mongodump/) · [Restore reference](https://www.mongodb.com/docs/database-tools/mongorestore/)
+
+## Session controls and recovery checks
+
+Keep NODE_ENV set to production. SESSION_HOURS is optional and accepts one integer from 1 through 8. The default is eight hours from login. Requests do not extend it. Settings lets users end other established sessions on the current server. Deleting cloud data ends existing sessions for the account on that server. Local browser copies and GitHub authorization remain. Session storage is per process. Multiple replicas need shared session storage for deployment-wide revocation.
+
+New backups include a matching .archive.gz.sha256 file. Keep both files together on private encrypted storage. Verify the archive before an isolated restore drill.
+
+~~~powershell
+node scripts/verify-backup.cjs "D:\PrivateBackups\replace-with-archive-name.archive.gz"
+if ($LASTEXITCODE -ne 0) { throw "Do not restore this archive" }
+~~~
+
+The check detects accidental changes against the saved checksum. It cannot establish authenticity if both files were replaced. Older backups without checksums need independent verification. Use the isolated restore instructions above. Backup scheduling and encryption remain operator-managed.
+
+Weekly Dependabot configuration covers client and server npm dependencies and GitHub Actions. Review proposed changes and CI results before merging. Check the repository's Dependabot settings and job logs after merging this configuration.

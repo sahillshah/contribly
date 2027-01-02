@@ -110,7 +110,7 @@ app.use("/api/developers", developerRoutes);
 app.use((req, res) => {
   res.status(404).json({
     success: false,
-    message: `Route not found: ${req.method} ${req.path}`,
+    message: "Route not found",
   });
 });
 
@@ -122,7 +122,7 @@ app.use((err, req, res, next) => {
   res.status(statusCode).json({
     success: false,
     message:
-      process.env.NODE_ENV === "production"
+      process.env.NODE_ENV !== "development"
         ? (statusCode >= 500 ? "Internal server error" : "Request could not be processed")
         : err.message || "Something went wrong",
   });
