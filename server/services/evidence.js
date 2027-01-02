@@ -1,3 +1,4 @@
+const { hasCredentials } = require("./assistantPrivacy");
 const axios = require("axios");
 const Cache = require("node-cache");
 const cache = new Cache({ stdTTL: 300, maxKeys: 120, useClones: false });
@@ -59,7 +60,7 @@ function shortlist(candidates, limit) {
 }
 
 function snippet(text, terms) {
-  if (!text.trim() || sensitive.test(text) || /[\0\uFFFD]/.test(text)) return null;
+  if (!text.trim() || sensitive.test(text) || hasCredentials(text) || /[\0\uFFFD]/.test(text)) return null;
   const lines = text.split(/\r?\n/);
   const hits = new Set();
   const vocabulary = new Set(terms.filter(t => t.length > 2));
@@ -103,6 +104,7 @@ async function collect(body) {
   const {tree} = await read("/git/trees/" + treeId + "?recursive=1", 6000000);
   const files = rankFiles(tree, query);
   const results = await Promise.allSettled(files.map(async ({file,kind,score,exact}) => {
+    if (hasCredentials(file.path)) return null;
     const blob = await read("/git/blobs/" + file.sha);
     if (blob.encoding !== "base64" || blob.sha !== file.sha) return null;
     const part = snippet(Buffer.from(blob.content, "base64").toString("utf8"), terms);

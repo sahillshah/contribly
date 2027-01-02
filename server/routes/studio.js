@@ -1,3 +1,4 @@
+const { privateInput } = require("../services/assistantPrivacy");
 const router = require("express").Router();
 const { githubApi, runWithConcurrency } = require("../services/githubClient");
 const { getOrSet } = require("../services/cacheService");
@@ -158,9 +159,10 @@ router.post("/ask", async (req, res) => {
       res,
       "Local model is disabled. Set OLLAMA_MODEL on the server.",
     );
-  const { question, context } = req.body;
+  const { question, context } = req.body || {};
   if (!question || typeof question !== "string" || typeof context !== "string")
     return fail(res, "Ask a question about the issue.");
+  if (privateInput(req.body)) return fail(res, "Remove credentials before sharing code.");
   const evidence = await require("../services/evidence").prepare(req.body);
   const { data } = await axios.post(
     "http://127.0.0.1:11434/api/chat",
@@ -184,7 +186,7 @@ router.post("/ask", async (req, res) => {
       ...(evidence ? { format: "json" } : {}),
       options: { num_predict: evidence ? 1000 : 450 },
     },
-    { timeout: 80000, proxy: false },
+    { timeout: 80000, proxy: false, maxRedirects: 0, maxContentLength: 256000 },
   );
   ok(res, evidence ? evidence.format(data.message.content, data.done_reason === "length") : data.message.content);
 });
